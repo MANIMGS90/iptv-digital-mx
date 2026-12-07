@@ -1,0 +1,228 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'models.dart';
+
+/// Muchos paneles IPTV bloquean clientes desconocidos: nos presentamos
+/// como un reproductor conocido.
+const kUserAgent = 'VLC/3.0.20 LibVLC/3.0.20';
+const kHeaders = {'User-Agent': kUserAgent, 'Accept': '*/*'};
+
+class IptvException implements Exception {
+  final String message;
+  IptvException(this.message);
+  @override
+  String toString() => message;
+}
+
+/// Usuario/contraseña incorrectos o cuenta vencida: no tiene sentido reintentar.
+class AuthException extends IptvException {
+  AuthException(super.message);
+}
+
+/// Deja solo esquema://host:puerto. Acepta "host:80", "http://host/c/",
+/// "http://host/player_api.php", etc.
+String normalizeServer(String raw) {
+  var s = raw.trim();
+  if (s.isEmpty) return '';
+  if (!RegExp(r'^https?://', caseSensitive: false).hasMatch(s)) s = 'http://$s';
+  final u = Uri.tryParse(s);
+  if (u == null || u.host.isEmpty) return '';
+  return '${u.scheme}://${u.host}${u.hasPort ? ':${u.port}' : ''}';
+}
+
+/// Si la URL M3U trae usuario y contraseña de Xtream, los extrae.
+({String server, String user, String pass})? credsFromM3u(String url) {
+  final u = Uri.tryParse(url.trim());
+  if (u == null) return null;
+  final user = u.queryParameters['username'];
+  final pass = u.queryParameters['password'];
+  if (user == null || pass == null || user.isEmpty || pass.isEmpty) return null;
+  final server = normalizeServer(url);
+  if (server.isEmpty) return null;
+  return (server: server, user: user, pass: pass);
+}
+
+String friendlyError(Object e) {
+  if (e is IptvException) return e.message;
+  if (e is TimeoutException) {
+    return 'El servidor tardó demasiado en responder. Revisa tu internet y vuelve a intentar.';
+  }
+  if (e is SocketException) {
+    return 'No se pudo conectar con el servidor. Revisa la URL, el puerto y tu internet.';
+  }
+  if (e is http.ClientException) {
+    return 'No se pudo conectar con el servidor. Revisa la URL, el puerto y tu internet.';
+  }
+  if (e is FormatException) {
+    return 'El servidor respondió algo que no se entiende. Revisa la URL.';
+  }
+  return 'Error inesperado: $e';
+}
+
+Future<String> _get(Uri url, {int timeoutSec = 30, int retries = 1}) async {
+  Object? last;
+  for (var i = 0; i <= retries; i++) {
+    try {
+      final r = await http
+          .get(url, headers: kHeaders)
+          .timeout(Duration(seconds: timeoutSec));
+      if (r.statusCode != 200) {
+        throw IptvException('El servidor respondió con error ${r.statusCode}.');
+      }
+      return utf8.decode(r.bodyBytes, allowMalformed: true);
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last!;
+}
+
+// ---------- Parsers (corren en otro hilo con compute) ----------
+
+Library _buildXtream(Map<String, String> a) {
+  final base = a['base']!;
+  final u = Uri.encodeComponent(a['user']!);
+  final p = Uri.encodeComponent(a['pass']!);
+  final cats = <Cat>[];
+  final cj = jsonDecode(a['cats']!);
+  if (cj is List) {
+    for (final c in cj) {
+      if (c is Map) {
+        cats.add(Cat('${c['category_id']}', '${c['category_name']}'.trim()));
+      }
+    }
+  }
+  final chs = <Channel>[];
+  final sj = jsonDecode(a['streams']!);
+  if (sj is List) {
+    for (final s in sj) {
+      if (s is! Map) continue;
+      final id = '${s['stream_id']}';
+      if (id == 'null' || id.isEmpty) continue;
+      final icon = s['stream_icon'];
+      chs.add(Channel(
+        name: '${s['name']}'.trim(),
+        logo: icon == null ? '' : '$icon',
+        category: '${s['category_id']}',
+        urls: ['$base/live/$u/$p/$id.m3u8', '$base/live/$u/$p/$id.ts'],
+      ));
+    }
+  }
+  return Library(cats, chs);
+}
+
+Library _parseM3u(String text) {
+  final attr = RegExp(r'([\w-]+)="([^"]*)"');
+  final chs = <Channel>[];
+  final groups = <String>[];
+  final seen = <String>{};
+  String? name;
+  String logo = '';
+  String group = 'Sin categoría';
+  for (final raw in const LineSplitter().convert(text)) {
+    final line = raw.trim();
+    if (line.isEmpty) continue;
+    if (line.startsWith('#EXTINF')) {
+      logo = '';
+      group = 'Sin categoría';
+      for (final m in attr.allMatches(line)) {
+        final k = m.group(1)!.toLowerCase();
+        if (k == 'tvg-logo') logo = m.group(2)!;
+        if (k == 'group-title' && m.group(2)!.trim().isNotEmpty) {
+          group = m.group(2)!.trim();
+        }
+      }
+      final comma = line.lastIndexOf(',');
+      name = comma >= 0 ? line.substring(comma + 1).trim() : 'Canal';
+    } else if (!line.startsWith('#') && name != null) {
+      chs.add(Channel(name: name, logo: logo, category: group, urls: [line]));
+      if (seen.add(group)) groups.add(group);
+      name = null;
+    }
+  }
+  return Library(groups.map((g) => Cat(g, g)).toList(), chs);
+}
+
+// ---------- API pública ----------
+
+class IptvService {
+  static Future<Library> connect(Profile p) async {
+    if (p.mode == 'm3u') return _loadM3u(p.m3u.trim());
+    return _connectXtream(p);
+  }
+
+  static Future<Library> _loadM3u(String url) async {
+    if (url.isEmpty || Uri.tryParse(url)?.hasScheme != true) {
+      throw IptvException('La URL de la lista no es válida.');
+    }
+    final text = await _get(Uri.parse(url), timeoutSec: 90);
+    if (!text.contains('#EXTINF')) {
+      throw IptvException('La URL respondió, pero no parece una lista M3U.');
+    }
+    final lib = await compute(_parseM3u, text);
+    if (lib.channels.isEmpty) throw IptvException('La lista no trae canales.');
+    return lib;
+  }
+
+  static Future<Library> _connectXtream(Profile p) async {
+    final base = normalizeServer(p.server);
+    if (base.isEmpty) throw IptvException('La URL del servidor no es válida.');
+    if (p.user.isEmpty || p.pass.isEmpty) {
+      throw IptvException('Escribe el usuario y la contraseña.');
+    }
+    Uri api([String? action]) => Uri.parse('$base/player_api.php').replace(
+          queryParameters: {
+            'username': p.user,
+            'password': p.pass,
+            if (action != null) 'action': action,
+          },
+        );
+    try {
+      final body = await _get(api());
+      final j = jsonDecode(body);
+      if (j is! Map || j['user_info'] is! Map) {
+        throw IptvException(
+            'El servidor respondió, pero no con datos de Xtream Codes.');
+      }
+      final ui = j['user_info'] as Map;
+      if ('${ui['auth']}' != '1') {
+        throw AuthException('Usuario o contraseña incorrectos.');
+      }
+      final status = '${ui['status']}'.toLowerCase();
+      if (status.isNotEmpty && status != 'active' && status != 'null') {
+        throw AuthException('La cuenta no está activa (estado: $status).');
+      }
+      final r = await Future.wait([
+        _get(api('get_live_categories'), timeoutSec: 60),
+        _get(api('get_live_streams'), timeoutSec: 120),
+      ]);
+      final lib = await compute(_buildXtream, {
+        'base': base,
+        'user': p.user,
+        'pass': p.pass,
+        'cats': r[0],
+        'streams': r[1],
+      });
+      if (lib.channels.isEmpty) throw IptvException('La cuenta no trae canales.');
+      return lib;
+    } on AuthException {
+      rethrow;
+    } catch (e) {
+      // Algunos paneles bloquean player_api.php pero sí entregan la lista
+      // M3U: probamos esa vía antes de rendirnos.
+      try {
+        final m3u = Uri.parse('$base/get.php').replace(queryParameters: {
+          'username': p.user,
+          'password': p.pass,
+          'type': 'm3u_plus',
+        });
+        return await _loadM3u(m3u.toString());
+      } catch (_) {
+        throw IptvException(friendlyError(e));
+      }
+    }
+  }
+}
