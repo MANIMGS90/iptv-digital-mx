@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import '../iptv_service.dart';
 import '../main.dart';
 import '../models.dart';
 import '../storage.dart';
+import 'live_tab.dart';
 import 'login.dart';
 import 'player.dart';
+import 'vod.dart';
 
 class HomeScreen extends StatefulWidget {
   final Library lib;
@@ -14,44 +17,27 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const _all = '__all';
-  static const _fav = '__fav';
-  String _cat = _all;
+  int _tab = 0;
+  final Set<int> _visited = {0};
+  final _search = TextEditingController();
   String _q = '';
-  Set<String> _favs = {};
+
+  // Peliculas y series solo existen en cuentas Xtream.
+  bool get _hasVod => widget.profile.mode == 'xtream';
 
   @override
-  void initState() {
-    super.initState();
-    Store.favorites().then((f) {
-      if (mounted) setState(() => _favs = f);
-    });
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
-  List<Channel> get _list {
-    Iterable<Channel> l = widget.lib.channels;
-    if (_cat == _fav) {
-      l = l.where((c) => _favs.contains(c.key));
-    } else if (_cat != _all) {
-      l = l.where((c) => c.category == _cat);
-    }
-    if (_q.trim().isNotEmpty) {
-      final q = _q.trim().toLowerCase();
-      l = l.where((c) => c.name.toLowerCase().contains(q));
-    }
-    return l.toList();
-  }
-
-  Future<void> _toggleFav(Channel c) async {
+  void _go(int i) {
     setState(() {
-      if (!_favs.add(c.key)) _favs.remove(c.key);
+      _tab = i;
+      _visited.add(i);
+      _search.clear();
+      _q = '';
     });
-    await Store.saveFavorites(_favs);
-  }
-
-  void _play(List<Channel> list, int i) {
-    Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => PlayerScreen(channels: list, index: i)));
   }
 
   Future<void> _logout() async {
@@ -61,87 +47,25 @@ class _HomeScreenState extends State<HomeScreen> {
         MaterialPageRoute(builder: (_) => const LoginScreen()));
   }
 
-  List<(String, String)> get _cats => [
-        (_all, 'Todos (${widget.lib.channels.length})'),
-        (_fav, '★ Favoritos'),
-        for (final c in widget.lib.categories) (c.id, c.name),
-      ];
+  void _openMovie(Item m) {
+    Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => PlayerScreen(
+              channels: [
+                Channel(name: m.name, logo: '', category: '', urls: [m.url])
+              ],
+              index: 0,
+              vod: true,
+            )));
+  }
+
+  void _openSeries(Item s) {
+    Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => SeriesScreen(profile: widget.profile, show: s)));
+  }
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.of(context).size.width >= 720;
-    final list = _list;
-
-    final channels = list.isEmpty
-        ? const Center(
-            child: Text('No hay canales aquí.',
-                style: TextStyle(color: Colors.white54)))
-        : ListView.builder(
-            itemCount: list.length,
-            itemBuilder: (_, i) {
-              final c = list[i];
-              final fav = _favs.contains(c.key);
-              return ListTile(
-                leading: SizedBox(
-                  width: 52,
-                  height: 52,
-                  child: c.logo.isEmpty
-                      ? const Icon(Icons.tv, color: Colors.white38)
-                      : Image.network(c.logo,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) =>
-                              const Icon(Icons.tv, color: Colors.white38)),
-                ),
-                title: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: IconButton(
-                  icon: Icon(fav ? Icons.star : Icons.star_border,
-                      color: fav ? Colors.amber : Colors.white38),
-                  onPressed: () => _toggleFav(c),
-                ),
-                onTap: () => _play(list, i),
-              );
-            },
-          );
-
-    final cats = _cats;
-    final catsWidget = wide
-        ? Container(
-            width: 260,
-            color: kCard,
-            child: ListView(
-              children: [
-                for (final c in cats)
-                  ListTile(
-                    dense: true,
-                    selected: _cat == c.$1,
-                    selectedColor: kAccent,
-                    selectedTileColor: kPrimary.withOpacity(0.18),
-                    title: Text(c.$2, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    onTap: () => setState(() => _cat = c.$1),
-                  ),
-              ],
-            ),
-          )
-        : SizedBox(
-            height: 52,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-              children: [
-                for (final c in cats)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(c.$2),
-                      selected: _cat == c.$1,
-                      selectedColor: kPrimary,
-                      onSelected: (_) => setState(() => _cat = c.$1),
-                    ),
-                  ),
-              ],
-            ),
-          );
-
+    const hints = ['Buscar canal...', 'Buscar película...', 'Buscar serie...'];
     return Scaffold(
       appBar: AppBar(
         backgroundColor: kBg,
@@ -152,10 +76,11 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: TextField(
+                controller: _search,
                 onChanged: (v) => setState(() => _q = v),
-                decoration: const InputDecoration(
-                  hintText: 'Buscar canal...',
-                  prefixIcon: Icon(Icons.search),
+                decoration: InputDecoration(
+                  hintText: hints[_tab],
+                  prefixIcon: const Icon(Icons.search),
                   isDense: true,
                 ),
               ),
@@ -170,9 +95,41 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: wide
-          ? Row(children: [catsWidget, Expanded(child: channels)])
-          : Column(children: [catsWidget, Expanded(child: channels)]),
+      body: IndexedStack(
+        index: _tab,
+        children: [
+          LiveTab(lib: widget.lib, query: _q),
+          _visited.contains(1)
+              ? MediaTab(
+                  key: const ValueKey('movies'),
+                  loader: () => IptvService.loadMovies(widget.profile),
+                  query: _q,
+                  onOpen: _openMovie,
+                )
+              : const SizedBox.shrink(),
+          _visited.contains(2)
+              ? MediaTab(
+                  key: const ValueKey('series'),
+                  loader: () => IptvService.loadSeries(widget.profile),
+                  query: _q,
+                  onOpen: _openSeries,
+                )
+              : const SizedBox.shrink(),
+        ],
+      ),
+      bottomNavigationBar: _hasVod
+          ? NavigationBar(
+              backgroundColor: kCard,
+              indicatorColor: kPrimary,
+              selectedIndex: _tab,
+              onDestinationSelected: _go,
+              destinations: const [
+                NavigationDestination(icon: Icon(Icons.live_tv), label: 'En vivo'),
+                NavigationDestination(icon: Icon(Icons.movie), label: 'Películas'),
+                NavigationDestination(icon: Icon(Icons.video_library), label: 'Series'),
+              ],
+            )
+          : null,
     );
   }
 }

@@ -60,3 +60,45 @@ class Profile {
         m3u: '${j['m3u'] ?? ''}',
       );
 }
+
+/// Pelicula o serie (segun la seccion). En peliculas [url] ya es reproducible;
+/// en series [id] sirve para pedir los episodios.
+class Item {
+  final String id;
+  final String name;
+  final String logo;
+  final String category;
+  final String plot;
+  final String rating;
+  final String url;
+  const Item({
+    required this.id,
+    required this.name,
+    required this.logo,
+    required this.category,
+    this.plot = '',
+    this.rating = '',
+    this.url = '',
+  });
+}
+
+class Section {
+  final List<Cat> categories;
+  final List<Item> items;
+  const Section(this.categories, this.items);
+}
+
+class Episode {
+  final int season;
+  final int number;
+  final String title;
+  final String plot;
+  final String url;
+  const Episode({
+    required this.season,
+    required this.number,
+    required this.title,
+    required this.plot,
+    required this.url,
+  });
+}

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../main.dart';
 import '../models.dart';
 import '../iptv_service.dart';
 import '../storage.dart';
 import 'home.dart';
+import 'remote_setup.dart';
 
 class LoginScreen extends StatefulWidget {
   final String? initialError;
@@ -48,38 +50,35 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
+  Future<void> _paste(TextEditingController c) async {
+    final d = await Clipboard.getData('text/plain');
+    final t = d?.text?.trim();
+    if (t != null && t.isNotEmpty) setState(() => c.text = t);
+  }
+
   Future<void> _connect() async {
     FocusScope.of(context).unfocus();
-    Profile p;
-    if (_xtream) {
-      p = Profile(
-        name: _name.text.trim().isEmpty ? 'Mi lista' : _name.text.trim(),
-        mode: 'xtream',
-        server: normalizeServer(_server.text),
-        user: _user.text.trim(),
-        pass: _pass.text.trim(),
-      );
-    } else {
-      var url = _m3u.text.trim();
-      // Si la URL M3U trae usuario y contraseña, entramos como Xtream
-      // (es más completo y más rápido).
-      final c = credsFromM3u(url);
-      if (c != null) {
-        p = Profile(
-          name: _name.text.trim().isEmpty ? 'Mi lista' : _name.text.trim(),
-          mode: 'xtream',
-          server: c.server,
-          user: c.user,
-          pass: c.pass,
-        );
-      } else {
-        p = Profile(
-          name: _name.text.trim().isEmpty ? 'Mi lista' : _name.text.trim(),
-          mode: 'm3u',
-          m3u: url,
-        );
-      }
-    }
+    final p = buildProfile(
+      xtream: _xtream,
+      name: _name.text,
+      server: _server.text,
+      user: _user.text,
+      pass: _pass.text,
+      m3u: _m3u.text,
+    );
+    await _run(p);
+  }
+
+  /// Abre la pantalla que recibe los datos escritos desde el celular.
+  Future<void> _openRemote() async {
+    final p = await Navigator.of(context).push<Profile>(
+        MaterialPageRoute(builder: (_) => const RemoteSetupScreen()));
+    if (p == null || !mounted) return;
+    _fill(p);
+    await _run(p);
+  }
+
+  Future<void> _run(Profile p) async {
     setState(() {
       _busy = true;
       _error = null;
@@ -139,10 +138,15 @@ class _LoginScreenState extends State<LoginScreen> {
                       controller: _server,
                       keyboardType: TextInputType.url,
                       autocorrect: false,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'URL del servidor',
                         hintText: 'http://servidor.com:80',
-                        prefixIcon: Icon(Icons.dns_outlined),
+                        prefixIcon: const Icon(Icons.dns_outlined),
+                        suffixIcon: IconButton(
+                          tooltip: 'Pegar',
+                          icon: const Icon(Icons.content_paste),
+                          onPressed: () => _paste(_server),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -175,9 +179,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       controller: _m3u,
                       keyboardType: TextInputType.url,
                       autocorrect: false,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'URL de la lista M3U / M3U8',
-                        prefixIcon: Icon(Icons.link),
+                        prefixIcon: const Icon(Icons.link),
+                        suffixIcon: IconButton(
+                          tooltip: 'Pegar',
+                          icon: const Icon(Icons.content_paste),
+                          onPressed: () => _paste(_m3u),
+                        ),
                       ),
                     ),
                   if (_error != null) ...[
@@ -224,6 +233,22 @@ class _LoginScreenState extends State<LoginScreen> {
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
                                   letterSpacing: 1.5)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 54,
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : _openRemote,
+                      icon: const Icon(Icons.smartphone),
+                      label: const Text('LLENAR DATOS DESDE MI CELULAR',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: kAccent,
+                        side: const BorderSide(color: kAccent),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
                     ),
                   ),
                   if (_busy)

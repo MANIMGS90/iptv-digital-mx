@@ -45,6 +45,34 @@ String normalizeServer(String raw) {
   return (server: server, user: user, pass: pass);
 }
 
+/// Arma el perfil a partir de lo que escribió el usuario. Si la URL M3U
+/// trae usuario y contraseña de Xtream, entra como Xtream.
+Profile buildProfile({
+  required bool xtream,
+  String name = '',
+  String server = '',
+  String user = '',
+  String pass = '',
+  String m3u = '',
+}) {
+  final n = name.trim().isEmpty ? 'Mi lista' : name.trim();
+  if (xtream) {
+    return Profile(
+      name: n,
+      mode: 'xtream',
+      server: normalizeServer(server),
+      user: user.trim(),
+      pass: pass.trim(),
+    );
+  }
+  final c = credsFromM3u(m3u);
+  if (c != null) {
+    return Profile(
+        name: n, mode: 'xtream', server: c.server, user: c.user, pass: c.pass);
+  }
+  return Profile(name: n, mode: 'm3u', m3u: m3u.trim());
+}
+
 String friendlyError(Object e) {
   if (e is IptvException) return e.message;
   if (e is TimeoutException) {
@@ -149,6 +177,52 @@ Library _parseM3u(String text) {
 // ---------- API pública ----------
 
 class IptvService {
+
+  static Uri _api(Profile p, String action, [Map<String, String>? extra]) {
+    final base = normalizeServer(p.server);
+    return Uri.parse('$base/player_api.php').replace(queryParameters: {
+      'username': p.user,
+      'password': p.pass,
+      'action': action,
+      ...?extra,
+    });
+  }
+
+  static Map<String, String> _creds(Profile p) => {
+        'base': normalizeServer(p.server),
+        'user': p.user,
+        'pass': p.pass,
+      };
+
+  static Future<Section> loadMovies(Profile p) async {
+    final r = await Future.wait([
+      _get(_api(p, 'get_vod_categories'), timeoutSec: 60),
+      _get(_api(p, 'get_vod_streams'), timeoutSec: 180),
+    ]);
+    final sec = await compute(_buildMovies, {..._creds(p), 'cats': r[0], 'items': r[1]});
+    if (sec.items.isEmpty) {
+      throw IptvException('Esta cuenta no trae películas.');
+    }
+    return sec;
+  }
+
+  static Future<Section> loadSeries(Profile p) async {
+    final r = await Future.wait([
+      _get(_api(p, 'get_series_categories'), timeoutSec: 60),
+      _get(_api(p, 'get_series'), timeoutSec: 180),
+    ]);
+    final sec = await compute(_buildSeries, {..._creds(p), 'cats': r[0], 'items': r[1]});
+    if (sec.items.isEmpty) {
+      throw IptvException('Esta cuenta no trae series.');
+    }
+    return sec;
+  }
+
+  static Future<List<Episode>> loadEpisodes(Profile p, String seriesId) async {
+    final body =
+        await _get(_api(p, 'get_series_info', {'series_id': seriesId}), timeoutSec: 60);
+    return compute(_buildEpisodes, {..._creds(p), 'body': body});
+  }
   static Future<Library> connect(Profile p) async {
     if (p.mode == 'm3u') return _loadM3u(p.m3u.trim());
     return _connectXtream(p);
