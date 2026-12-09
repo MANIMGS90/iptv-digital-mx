@@ -174,6 +174,118 @@ Library _parseM3u(String text) {
   return Library(groups.map((g) => Cat(g, g)).toList(), chs);
 }
 
+String _s(dynamic v, String d) {
+  if (v == null) return d;
+  final t = '$v';
+  return (t.isEmpty || t == 'null') ? d : t;
+}
+
+List<Cat> _cats(String body) {
+  final out = <Cat>[];
+  final j = jsonDecode(body);
+  if (j is List) {
+    for (final c in j) {
+      if (c is Map) {
+        out.add(Cat('${c['category_id']}', '${c['category_name']}'.trim()));
+      }
+    }
+  }
+  return out;
+}
+
+Section _buildMovies(Map<String, String> a) {
+  final base = a['base']!;
+  final u = Uri.encodeComponent(a['user']!);
+  final p = Uri.encodeComponent(a['pass']!);
+  final items = <Item>[];
+  final j = jsonDecode(a['items']!);
+  if (j is List) {
+    for (final m in j) {
+      if (m is! Map) continue;
+      final id = _s(m['stream_id'], '');
+      if (id.isEmpty) continue;
+      final ext = _s(m['container_extension'], 'mp4');
+      items.add(Item(
+        id: id,
+        name: '${m['name']}'.trim(),
+        logo: _s(m['stream_icon'], ''),
+        category: '${m['category_id']}',
+        rating: _s(m['rating'], ''),
+        url: '$base/movie/$u/$p/$id.$ext',
+      ));
+    }
+  }
+  return Section(_cats(a['cats']!), items);
+}
+
+Section _buildSeries(Map<String, String> a) {
+  final items = <Item>[];
+  final j = jsonDecode(a['items']!);
+  if (j is List) {
+    for (final m in j) {
+      if (m is! Map) continue;
+      final id = _s(m['series_id'], '');
+      if (id.isEmpty) continue;
+      items.add(Item(
+        id: id,
+        name: '${m['name']}'.trim(),
+        logo: _s(m['cover'], ''),
+        category: '${m['category_id']}',
+        plot: _s(m['plot'], ''),
+        rating: _s(m['rating'], ''),
+      ));
+    }
+  }
+  return Section(_cats(a['cats']!), items);
+}
+
+List<Episode> _buildEpisodes(Map<String, String> a) {
+  final base = a['base']!;
+  final u = Uri.encodeComponent(a['user']!);
+  final p = Uri.encodeComponent(a['pass']!);
+  final out = <Episode>[];
+  final j = jsonDecode(a['body']!);
+  if (j is Map) {
+    final eps = j['episodes'];
+    final groups = <MapEntry<String, dynamic>>[];
+    if (eps is Map) {
+      for (final e in eps.entries) {
+        groups.add(MapEntry('${e.key}', e.value));
+      }
+    } else if (eps is List) {
+      for (var i = 0; i < eps.length; i++) {
+        groups.add(MapEntry('${i + 1}', eps[i]));
+      }
+    }
+    for (final g in groups) {
+      final list = g.value;
+      if (list is! List) continue;
+      for (final e in list) {
+        if (e is! Map) continue;
+        final id = _s(e['id'], '');
+        if (id.isEmpty) continue;
+        final season = int.tryParse(_s(e['season'], g.key)) ?? 1;
+        final ep = int.tryParse(_s(e['episode_num'], '0')) ?? 0;
+        final ext = _s(e['container_extension'], 'mp4');
+        final info = e['info'];
+        final plot = info is Map ? _s(info['plot'], '') : '';
+        out.add(Episode(
+          season: season,
+          number: ep,
+          title: _s(e['title'], 'Episodio $ep'),
+          plot: plot,
+          url: '$base/series/$u/$p/$id.$ext',
+        ));
+      }
+    }
+  }
+  out.sort((x, y) {
+    final c = x.season.compareTo(y.season);
+    return c != 0 ? c : x.number.compareTo(y.number);
+  });
+  return out;
+}
+
 // ---------- API pública ----------
 
 class IptvService {
