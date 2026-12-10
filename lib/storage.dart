@@ -58,4 +58,102 @@ class Store {
     final sp = await SharedPreferences.getInstance();
     await sp.setStringList('favs', f.toList());
   }
+
+  // ---------- Continuar viendo ----------
+  static Future<Map<String, dynamic>> _progressMap() async {
+    final sp = await SharedPreferences.getInstance();
+    final raw = sp.getString('progress');
+    if (raw == null) return {};
+    try {
+      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> saveProgress(String key, Map<String, dynamic> rec) async {
+    final sp = await SharedPreferences.getInstance();
+    final m = await _progressMap();
+    m[key] = rec;
+    if (m.length > 100) {
+      final keys = m.keys.toList()
+        ..sort((a, b) => ((m[a]['t'] ?? 0) as num).compareTo((m[b]['t'] ?? 0) as num));
+      for (final k in keys.take(m.length - 100)) {
+        m.remove(k);
+      }
+    }
+    await sp.setString('progress', jsonEncode(m));
+  }
+
+  static Future<void> clearProgress(String key) async {
+    final sp = await SharedPreferences.getInstance();
+    final m = await _progressMap();
+    if (m.remove(key) != null) {
+      await sp.setString('progress', jsonEncode(m));
+    }
+  }
+
+  static Future<Map<String, dynamic>?> progress(String key) async {
+    final m = await _progressMap();
+    final r = m[key];
+    return r is Map ? Map<String, dynamic>.from(r) : null;
+  }
+
+  static Future<List<Map<String, dynamic>>> recentProgress({int limit = 12}) async {
+    final m = await _progressMap();
+    final list = <Map<String, dynamic>>[];
+    for (final v in m.values) {
+      if (v is Map) list.add(Map<String, dynamic>.from(v));
+    }
+    list.sort((a, b) => ((b['t'] ?? 0) as num).compareTo((a['t'] ?? 0) as num));
+    return list.take(limit).toList();
+  }
+
+  static Future<Map<String, dynamic>?> lastForShow(String showId) async {
+    for (final r in await recentProgress(limit: 100)) {
+      if ('${r['showId']}' == showId) return r;
+    }
+    return null;
+  }
+
+  static Future<String?> lastChannel() async {
+    final sp = await SharedPreferences.getInstance();
+    return sp.getString('lastChannel');
+  }
+
+  static Future<void> setLastChannel(String key) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString('lastChannel', key);
+  }
+
+  // ---------- Guia de programacion ----------
+  static Future<List<String>> epgUrls() async {
+    final sp = await SharedPreferences.getInstance();
+    return sp.getStringList('epgUrls') ?? <String>[];
+  }
+
+  static Future<void> saveEpgUrls(List<String> l) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setStringList('epgUrls', l);
+  }
+
+  static Future<String?> getStr(String k) async {
+    final sp = await SharedPreferences.getInstance();
+    return sp.getString(k);
+  }
+
+  static Future<void> setStr(String k, String v) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString(k, v);
+  }
+
+  static Future<bool> getFlag(String k, bool def) async {
+    final sp = await SharedPreferences.getInstance();
+    return sp.getBool(k) ?? def;
+  }
+
+  static Future<void> setFlag(String k, bool v) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setBool(k, v);
+  }
 }

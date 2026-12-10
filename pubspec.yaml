@@ -1,7 +1,7 @@
 name: iptv_digital_mx
 description: IPTV DIGITAL MX - reproductor IPTV para celular y Android TV.
 publish_to: "none"
-version: 1.2.0+3
+version: 1.5.0+6
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -14,6 +14,7 @@ dependencies:
   video_player: ^2.9.0
   wakelock_plus: ^1.2.8
   qr_flutter: ^4.1.0
+  xml: ^6.5.0
 
 dev_dependencies:
   flutter_launcher_icons: ^0.14.1
@@ -22,6 +23,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/logo.png
+    - assets/home_hero.png
 
 flutter_launcher_icons:
   android: true

@@ -3,11 +3,19 @@ class Channel {
   final String logo;
   final String category;
   final List<String> urls;
+  final String epgId; // tvg-id / epg_channel_id
+  final String sid; // stream_id de Xtream (para la guia corta)
+  final int chNum; // numero de canal del proveedor (0 = sin numero)
+  final Map<String, String> meta; // kind, show, showId (peliculas/series)
   const Channel({
     required this.name,
     required this.logo,
     required this.category,
     required this.urls,
+    this.epgId = '',
+    this.sid = '',
+    this.chNum = 0,
+    this.meta = const {},
   });
   String get key => urls.first;
 }
@@ -21,7 +29,8 @@ class Cat {
 class Library {
   final List<Cat> categories;
   final List<Channel> channels;
-  const Library(this.categories, this.channels);
+  final List<String> epgUrls; // url-tvg del encabezado de una lista M3U
+  const Library(this.categories, this.channels, [this.epgUrls = const []]);
 }
 
 class Profile {
@@ -100,5 +109,19 @@ class Episode {
     required this.title,
     required this.plot,
     required this.url,
+  });
+}
+
+/// Un programa de la guia (horas en UTC).
+class Programme {
+  final DateTime start;
+  final DateTime stop;
+  final String title;
+  final String desc;
+  const Programme({
+    required this.start,
+    required this.stop,
+    required this.title,
+    this.desc = '',
   });
 }

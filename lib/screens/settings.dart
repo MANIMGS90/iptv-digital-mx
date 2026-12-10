@@ -1,0 +1,192 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../epg.dart';
+import '../main.dart';
+import '../models.dart';
+import '../storage.dart';
+import 'login.dart';
+
+class SettingsScreen extends StatefulWidget {
+  final Profile profile;
+  final Library lib;
+  final EpgController epg;
+  const SettingsScreen(
+      {super.key, required this.profile, required this.lib, required this.epg});
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  bool _prov = true;
+  List<String> _urls = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final p = await Store.getFlag('epg_provider', true);
+    final u = await Store.epgUrls();
+    if (mounted) {
+      setState(() {
+        _prov = p;
+        _urls = List<String>.from(u);
+      });
+    }
+  }
+
+  void _reload() => widget.epg.load(widget.profile, widget.lib);
+
+  Future<void> _addUrl() async {
+    final c = TextEditingController();
+    final url = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Agregar URL de guía'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          decoration: InputDecoration(
+            hintText: 'https://sitio.com/guia.xml',
+            suffixIcon: IconButton(
+              icon: const Icon(Icons.content_paste),
+              tooltip: 'Pegar',
+              onPressed: () async {
+                final d = await Clipboard.getData('text/plain');
+                if (d?.text != null) c.text = d!.text!.trim();
+              },
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, c.text.trim()),
+              child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (url == null || url.isEmpty || !mounted) return;
+    if (!RegExp(r'^https?://', caseSensitive: false).hasMatch(url)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('La URL debe empezar con http:// o https://')));
+      return;
+    }
+    if (_urls.contains(url) || url == kFixedEpgUrl) return;
+    setState(() => _urls.add(url));
+    await Store.saveEpgUrls(_urls);
+    _reload();
+  }
+
+  Future<void> _removeUrl(String u) async {
+    setState(() => _urls.remove(u));
+    await Store.saveEpgUrls(_urls);
+    _reload();
+  }
+
+  Future<void> _logout() async {
+    await Store.clearLast();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LoginScreen()), (r) => false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBg, title: const Text('Configuración')),
+      body: ListView(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.person_outline),
+            title: const Text('Lista activa'),
+            subtitle: Text(widget.profile.name),
+          ),
+          ListTile(
+            leading: const Icon(Icons.logout),
+            title: const Text('Cambiar de lista / cerrar sesión'),
+            onTap: _logout,
+          ),
+          const Divider(),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Text('GUÍA DE PROGRAMACIÓN',
+                style: TextStyle(
+                    color: kAccent,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.2,
+                    fontSize: 12)),
+          ),
+          SwitchListTile(
+            title: const Text('Usar la guía del servidor'),
+            subtitle: const Text('La que trae tu proveedor o tu lista M3U'),
+            value: _prov,
+            onChanged: (v) async {
+              setState(() => _prov = v);
+              await Store.setFlag('epg_provider', v);
+              _reload();
+            },
+          ),
+          const ListTile(
+            leading: Icon(Icons.lock, color: kAccent),
+            title: Text('Guía integrada IPTV DIGITAL MX'),
+            subtitle: Text(
+                'Fija: siempre activa. Llena los canales que el servidor no trae.'),
+          ),
+          for (final u in _urls)
+            ListTile(
+              leading: const Icon(Icons.link),
+              title: Text(u, maxLines: 2, overflow: TextOverflow.ellipsis),
+              trailing: IconButton(
+                icon: const Icon(Icons.delete_outline),
+                tooltip: 'Quitar',
+                onPressed: () => _removeUrl(u),
+              ),
+            ),
+          ListTile(
+            leading: const Icon(Icons.add),
+            title: const Text('Agregar URL de guía externa'),
+            onTap: _addUrl,
+          ),
+          ListTile(
+            leading: const Icon(Icons.refresh),
+            title: const Text('Actualizar guía ahora'),
+            onTap: _reload,
+          ),
+          ListenableBuilder(
+            listenable: widget.epg,
+            builder: (context, _) => Column(
+              children: [
+                for (final s in widget.epg.sources)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(
+                      s.ok
+                          ? Icons.check_circle
+                          : (s.status.startsWith('error')
+                              ? Icons.error_outline
+                              : Icons.hourglass_top),
+                      color: s.ok
+                          ? Colors.greenAccent
+                          : (s.status.startsWith('error')
+                              ? Colors.orangeAccent
+                              : Colors.white54),
+                    ),
+                    title: Text(s.label),
+                    subtitle: Text(s.status,
+                        maxLines: 2, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+}

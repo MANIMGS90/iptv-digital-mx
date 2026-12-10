@@ -6,6 +6,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../iptv_service.dart';
 import '../main.dart';
 import '../models.dart';
+import '../storage.dart';
 
 /// Reproductor. En vivo: arriba/abajo cambian de canal. En peliculas y
 /// series ([vod] = true): barra de progreso, pausa, adelantar/retroceder 10 s
@@ -14,11 +15,13 @@ class PlayerScreen extends StatefulWidget {
   final List<Channel> channels;
   final int index;
   final bool vod;
+  final Duration? startAt; // reanudar el primer contenido desde aqui
   const PlayerScreen({
     super.key,
     required this.channels,
     required this.index,
     this.vod = false,
+    this.startAt,
   });
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -33,11 +36,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _advanced = false;
   String? _err;
   Timer? _hide;
+  Timer? _saver;
+  Duration? _resume;
 
   @override
   void initState() {
     super.initState();
     _i = widget.index;
+    _resume = widget.startAt;
+    if (widget.vod) {
+      _saver = Timer.periodic(const Duration(seconds: 5), (_) => _saveProgress());
+    }
     SystemChrome.setPreferredOrientations(
         [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -49,11 +58,38 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void dispose() {
     _token++;
     _hide?.cancel();
+    _saver?.cancel();
+    _saveProgress();
     _c?.dispose();
     SystemChrome.setPreferredOrientations([]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     WakelockPlus.disable();
     super.dispose();
+  }
+
+  /// Guarda donde se quedo el usuario (solo peliculas y series).
+  void _saveProgress() {
+    final c = _c;
+    if (!widget.vod || c == null || !c.value.isInitialized) return;
+    final dur = c.value.duration;
+    final pos = c.value.position;
+    if (dur.inSeconds < 60) return;
+    final ch = widget.channels[_i];
+    if (pos.inMilliseconds >= dur.inMilliseconds * 0.95) {
+      Store.clearProgress(ch.key);
+    } else if (pos.inSeconds >= 20) {
+      Store.saveProgress(ch.key, {
+        'key': ch.key,
+        'name': ch.name,
+        'logo': ch.logo,
+        'kind': ch.meta['kind'] ?? 'movie',
+        'showId': ch.meta['showId'] ?? '',
+        'show': ch.meta['show'] ?? '',
+        'pos': pos.inMilliseconds,
+        'dur': dur.inMilliseconds,
+        't': DateTime.now().millisecondsSinceEpoch,
+      });
+    }
   }
 
   Future<void> _open() async {
@@ -77,6 +113,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (!mounted || token != _token) {
           await c.dispose();
           return;
+        }
+        if (_resume != null) {
+          await c.seekTo(_resume!);
+          _resume = null;
         }
         c.addListener(() {
           if (!mounted || token != _token) return;
@@ -134,6 +174,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _step(int d) {
     final n = widget.channels.length;
     if (n < 2) return;
+    _saveProgress();
     _i = (_i + d + n) % n;
     _open();
   }

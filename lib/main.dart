@@ -9,6 +9,8 @@ const kBg = Color(0xFF05050F);
 const kCard = Color(0xFF12122A);
 const kPrimary = Color(0xFF7B61FF);
 const kAccent = Color(0xFF00E5FF);
+const kViolet = Color(0xFF7B2FFF);
+const kPurpleBg = Color(0xFF1A0B3D);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();

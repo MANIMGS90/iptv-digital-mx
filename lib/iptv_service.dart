@@ -136,6 +136,9 @@ Library _buildXtream(Map<String, String> a) {
         logo: icon == null ? '' : '$icon',
         category: '${s['category_id']}',
         urls: ['$base/live/$u/$p/$id.m3u8', '$base/live/$u/$p/$id.ts'],
+        epgId: _s(s['epg_channel_id'], ''),
+        sid: id,
+        chNum: int.tryParse(_s(s['num'], '')) ?? 0,
       ));
     }
   }
@@ -149,15 +152,31 @@ Library _parseM3u(String text) {
   final seen = <String>{};
   String? name;
   String logo = '';
+  String tvgId = '';
+  int chno = 0;
   String group = 'Sin categoría';
+  final epgUrls = <String>[];
   for (final raw in const LineSplitter().convert(text)) {
     final line = raw.trim();
     if (line.isEmpty) continue;
-    if (line.startsWith('#EXTINF')) {
+    if (line.startsWith('#EXTM3U')) {
+      for (final m in attr.allMatches(line)) {
+        final k = m.group(1)!.toLowerCase();
+        if (k == 'url-tvg' || k == 'x-tvg-url') {
+          for (final u in m.group(2)!.split(',')) {
+            if (u.trim().startsWith('http')) epgUrls.add(u.trim());
+          }
+        }
+      }
+    } else if (line.startsWith('#EXTINF')) {
       logo = '';
+      tvgId = '';
+      chno = 0;
       group = 'Sin categoría';
       for (final m in attr.allMatches(line)) {
         final k = m.group(1)!.toLowerCase();
+        if (k == 'tvg-id') tvgId = m.group(2)!;
+        if (k == 'tvg-chno') chno = int.tryParse(m.group(2)!) ?? 0;
         if (k == 'tvg-logo') logo = m.group(2)!;
         if (k == 'group-title' && m.group(2)!.trim().isNotEmpty) {
           group = m.group(2)!.trim();
@@ -166,18 +185,29 @@ Library _parseM3u(String text) {
       final comma = line.lastIndexOf(',');
       name = comma >= 0 ? line.substring(comma + 1).trim() : 'Canal';
     } else if (!line.startsWith('#') && name != null) {
-      chs.add(Channel(name: name, logo: logo, category: group, urls: [line]));
+      chs.add(Channel(
+          name: name, logo: logo, category: group, urls: [line], epgId: tvgId, chNum: chno));
       if (seen.add(group)) groups.add(group);
       name = null;
     }
   }
-  return Library(groups.map((g) => Cat(g, g)).toList(), chs);
+  return Library(groups.map((g) => Cat(g, g)).toList(), chs, epgUrls);
 }
 
 String _s(dynamic v, String d) {
   if (v == null) return d;
   final t = '$v';
   return (t.isEmpty || t == 'null') ? d : t;
+}
+
+String _b64(dynamic v) {
+  final t = _s(v, '');
+  if (t.isEmpty) return '';
+  try {
+    return utf8.decode(base64.decode(t), allowMalformed: true);
+  } catch (_) {
+    return t;
+  }
 }
 
 List<Cat> _cats(String body) {
@@ -328,6 +358,57 @@ class IptvService {
       throw IptvException('Esta cuenta no trae series.');
     }
     return sec;
+  }
+
+  /// Sinopsis, director, genero, etc. de una pelicula (get_vod_info).
+  static Future<Map<String, String>> loadMovieInfo(Profile p, String id) async {
+    final body = await _get(_api(p, 'get_vod_info', {'vod_id': id}),
+        timeoutSec: 30, retries: 0);
+    final j = jsonDecode(body);
+    final Map info = (j is Map && j['info'] is Map) ? j['info'] as Map : {};
+    String g(List<String> keys) {
+      for (final k in keys) {
+        final v = _s(info[k], '');
+        if (v.isNotEmpty) return v;
+      }
+      return '';
+    }
+
+    return {
+      'plot': g(['plot', 'description']),
+      'director': g(['director']),
+      'date': g(['releasedate', 'release_date', 'releaseDate']),
+      'genre': g(['genre']),
+      'duration': g(['duration']),
+      'rating': g(['rating', 'rating_5based']),
+      'cast': g(['cast', 'actors']),
+      'image': g(['movie_image', 'cover_big']),
+    };
+  }
+
+  /// Guia corta del servidor para UN canal (get_short_epg).
+  static Future<List<Programme>> shortEpg(Profile p, String sid) async {
+    final body = await _get(
+        _api(p, 'get_short_epg', {'stream_id': sid, 'limit': '12'}),
+        timeoutSec: 20,
+        retries: 0);
+    final j = jsonDecode(body);
+    final out = <Programme>[];
+    if (j is Map && j['epg_listings'] is List) {
+      for (final e in j['epg_listings']) {
+        if (e is! Map) continue;
+        final st = int.tryParse(_s(e['start_timestamp'], ''));
+        final en = int.tryParse(_s(e['stop_timestamp'], ''));
+        if (st == null || en == null) continue;
+        out.add(Programme(
+          start: DateTime.fromMillisecondsSinceEpoch(st * 1000, isUtc: true),
+          stop: DateTime.fromMillisecondsSinceEpoch(en * 1000, isUtc: true),
+          title: _b64(e['title']),
+          desc: _b64(e['description']),
+        ));
+      }
+    }
+    return out;
   }
 
   static Future<List<Episode>> loadEpisodes(Profile p, String seriesId) async {

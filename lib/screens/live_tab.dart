@@ -1,13 +1,21 @@
 import 'package:flutter/material.dart';
+import '../epg.dart';
 import '../main.dart';
 import '../models.dart';
 import '../storage.dart';
-import 'player.dart';
+import 'live_player.dart';
 
 class LiveTab extends StatefulWidget {
   final Library lib;
   final String query;
-  const LiveTab({super.key, required this.lib, required this.query});
+  final EpgController epg;
+  final Profile profile;
+  const LiveTab(
+      {super.key,
+      required this.lib,
+      required this.query,
+      required this.epg,
+      required this.profile});
   @override
   State<LiveTab> createState() => _LiveTabState();
 }
@@ -49,7 +57,12 @@ class _LiveTabState extends State<LiveTab> {
 
   void _play(List<Channel> list, int i) {
     Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => PlayerScreen(channels: list, index: i)));
+        builder: (_) => LivePlayerScreen(
+            lib: widget.lib,
+            profile: widget.profile,
+            epg: widget.epg,
+            list: list,
+            index: i)));
   }
 
   List<(String, String)> get _cats => [
@@ -67,11 +80,14 @@ class _LiveTabState extends State<LiveTab> {
         ? const Center(
             child: Text('No hay canales aquí.',
                 style: TextStyle(color: Colors.white54)))
-        : ListView.builder(
+        : ListenableBuilder(
+            listenable: widget.epg,
+            builder: (context, _) => ListView.builder(
             itemCount: list.length,
             itemBuilder: (_, i) {
               final c = list[i];
               final fav = _favs.contains(c.key);
+              final now = widget.epg.nowOf(c);
               return ListTile(
                 leading: SizedBox(
                   width: 52,
@@ -85,6 +101,12 @@ class _LiveTabState extends State<LiveTab> {
                               const Icon(Icons.tv, color: Colors.white38)),
                 ),
                 title: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: now == null
+                    ? null
+                    : Text(now.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: kAccent, fontSize: 12)),
                 trailing: IconButton(
                   icon: Icon(fav ? Icons.star : Icons.star_border,
                       color: fav ? Colors.amber : Colors.white38),
@@ -93,7 +115,7 @@ class _LiveTabState extends State<LiveTab> {
                 onTap: () => _play(list, i),
               );
             },
-          );
+          ));
 
     final cats = _cats;
     final catsWidget = wide
