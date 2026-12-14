@@ -96,7 +96,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Al abrir la app reanuda el ultimo canal en pantalla completa
   /// (se puede apagar en Configuracion).
   Future<void> _maybeAutoOpen() async {
-    final on = await Store.getFlag('auto_resume', true);
+    final on = await Store.getFlag('auto_resume', false);
     if (!on) return;
     final idx = await _lastIndex();
     if (idx < 0 || !mounted) return;

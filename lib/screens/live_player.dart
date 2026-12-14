@@ -494,7 +494,7 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
   void _resetGridIdle() {
     _gridIdle?.cancel();
     if (!_grid || _dialogOpen) return;
-    _gridIdle = Timer(const Duration(seconds: 8), () {
+    _gridIdle = Timer(Duration(seconds: _info ? 25 : 8), () {
       if (!mounted || !_grid || _dialogOpen) return;
       _fullscreenFromGrid();
     });
@@ -876,6 +876,7 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
       _tuneFromGrid();
     } else if (down && k == LogicalKeyboardKey.info) {
       setState(() => _info = !_info);
+      _resetGridIdle();
     }
     return KeyEventResult.handled;
   }
@@ -1135,7 +1136,11 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
 
   // ---------- guia completa: mini video + info + grid ----------
   Widget _gridLayout(Size size, bool tv) {
-    final topH = (size.height * 0.40).clamp(120.0, 260.0).toDouble();
+    final baseTop = (size.height * 0.40).clamp(120.0, 260.0).toDouble();
+    final compact = baseTop < 170;
+    final topH = (compact && _info)
+        ? (size.height * 0.55).clamp(baseTop, 280.0).toDouble()
+        : baseTop;
     final channelW = tv ? 250.0 : 150.0;
     final span = tv ? 180.0 : 120.0;
     return Column(
@@ -1143,12 +1148,13 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
         SizedBox(
           height: topH,
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               GestureDetector(
                 onTap: _fullscreenFromGrid,
                 child: Container(
-                  width: topH * 16 / 9,
-                  height: topH,
+                  width: baseTop * 16 / 9,
+                  height: baseTop,
                   color: Colors.black,
                   child: Stack(
                     fit: StackFit.expand,
@@ -1181,7 +1187,9 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
                   ),
                 ),
               ),
-              Expanded(child: _infoPanel(topH < 170)),
+              Expanded(
+                child: SizedBox(height: topH, child: _infoPanel(compact)),
+              ),
             ],
           ),
         ),
@@ -1209,6 +1217,7 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
                           _gi = i;
                           _info = true;
                         });
+                        _resetGridIdle();
                         _scheduleShort(_gridList[i]);
                       },
                       onShift: _dragShift,
@@ -1264,7 +1273,9 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
     final catText = _catName[ch.category] ?? '';
     return Container(
       color: kPurpleBg,
-      padding: const EdgeInsets.all(12),
+      padding: compact
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
+          : const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1297,22 +1308,19 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
                 color: kAccent,
                 backgroundColor: Colors.white12),
             const SizedBox(height: 4),
-            if (!compact || _info)
-              Expanded(
-                child: SingleChildScrollView(
-                  child: Text(
-                    now.desc.isEmpty ? 'Sin descripción.' : now.desc,
-                    maxLines: _info ? 12 : 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white60, fontSize: 12),
-                  ),
+            Expanded(
+              child: SingleChildScrollView(
+                child: Text(
+                  now.desc.isEmpty ? 'Sin descripción.' : now.desc,
+                  maxLines: _info ? 14 : 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),
-              )
-            else
-              const Spacer(),
+              ),
+            ),
           ],
           if (now == null) const Spacer(),
-          if (next.isNotEmpty && (!compact || !_info))
+          if (next.isNotEmpty && !compact)
             Text('Sigue ${fmtClock(next.first.start)} · ${next.first.title}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1329,11 +1337,17 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
               ),
               const SizedBox(width: 8),
               TextButton(
+                style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8)),
                 onPressed: () =>
                     _menu ? setState(() => _menu = false) : _openMenu(),
                 child: const Text('Menú'),
               ),
               TextButton(
+                style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8)),
                 onPressed: () => _widgetClose(),
                 child: const Text('Cerrar'),
               ),

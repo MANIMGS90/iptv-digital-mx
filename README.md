@@ -101,3 +101,7 @@ En la pantalla de login hay varias formas:
 - Lo que se abre con el PIN queda abierto solo mientras la app esta abierta (o hasta "Volver a bloquear ahora").
 - Quitar PIN y desbloquear todo: pide el PIN, confirma, y deja la app como al inicio. Si se olvida el PIN: desinstalar y volver a instalar la app lo restablece.
 - Para entrar a Control parental, si ya hay PIN, tambien lo pide.
+
+## Ajustes v1.13
+- Al abrir la app (despues de cerrarla por completo) entra al HOME; el interruptor "Abrir directo en el ultimo canal" (Configuracion) ahora viene apagado y se puede encender si se quiere. El mosaico "TV en vivo" sigue abriendo el ultimo canal en pantalla completa.
+- Guia en el celular: el panel de arriba muestra la descripcion completa (2 lineas; al tocar un programa el panel crece y se puede deslizar para leerla toda). Con la descripcion abierta, la guia espera 25 s antes de cerrarse sola.

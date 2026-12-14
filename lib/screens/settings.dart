@@ -21,7 +21,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _prov = true;
-  bool _auto = true;
+  bool _auto = false;
   List<String> _urls = [];
 
   @override
@@ -33,7 +33,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _load() async {
     final p = await Store.getFlag('epg_provider', true);
     final u = await Store.epgUrls();
-    final a = await Store.getFlag('auto_resume', true);
+    final a = await Store.getFlag('auto_resume', false);
     if (mounted) {
       setState(() {
         _prov = p;
