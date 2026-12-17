@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'models.dart';
+import 'util.dart';
 
 /// Muchos paneles IPTV bloquean clientes desconocidos: nos presentamos
 /// como un reproductor conocido.
@@ -221,6 +222,24 @@ String _durOf(Map info) {
     if (secs != null && secs > 0) d = _fmtMins(secs);
   }
   return d;
+}
+
+/// Lee la vigencia de user_info (exp_date en segundos; vacio, 0 o una fecha
+/// lejana = sin vencimiento).
+AccountInfo _parseAccount(Map ui) {
+  DateTime? expires;
+  final n = int.tryParse(_s(ui['exp_date'], ''));
+  if (n != null && n > 0 && n < 4102444800) {
+    expires = DateTime.fromMillisecondsSinceEpoch(n * 1000);
+  }
+  final st = _s(ui['status'], '').toLowerCase();
+  return AccountInfo(
+    status: st == 'null' ? '' : st,
+    expires: expires,
+    maxConn: _s(ui['max_connections'], ''),
+    activeConn: _s(ui['active_cons'], ''),
+    trial: _s(ui['is_trial'], '0') == '1',
+  );
 }
 
 String _b64(dynamic v) {
@@ -487,10 +506,20 @@ class IptvService {
             'El servidor respondió, pero no con datos de Xtream Codes.');
       }
       final ui = j['user_info'] as Map;
-      if ('${ui['auth']}' != '1') {
-        throw AuthException('Usuario o contraseña incorrectos.');
+      final acc = _parseAccount(ui);
+      final status = acc.status;
+      // Cuenta vencida: no se entra. Al abrir la app se cierra la sesion y se
+      // vuelve a la pantalla de inicio para entrar con otra cuenta.
+      if (acc.expired) {
+        throw AuthException(acc.expires == null
+            ? 'Tu cuenta está vencida. Entra con otra cuenta.'
+            : 'Tu cuenta venció el ${fmtDate(acc.expires!)}. Entra con otra cuenta.');
       }
-      final status = '${ui['status']}'.toLowerCase();
+      if ('${ui['auth']}' != '1') {
+        throw AuthException(status == 'banned' || status == 'disabled'
+            ? 'La cuenta está desactivada o suspendida. Entra con otra cuenta.'
+            : 'Usuario o contraseña incorrectos.');
+      }
       if (status.isNotEmpty && status != 'active' && status != 'null') {
         throw AuthException('La cuenta no está activa (estado: $status).');
       }
@@ -506,7 +535,7 @@ class IptvService {
         'streams': r[1],
       });
       if (lib.channels.isEmpty) throw IptvException('La cuenta no trae canales.');
-      return lib;
+      return Library(lib.categories, lib.channels, lib.epgUrls, acc);
     } on AuthException {
       rethrow;
     } catch (e) {

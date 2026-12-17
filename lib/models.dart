@@ -30,7 +30,29 @@ class Library {
   final List<Cat> categories;
   final List<Channel> channels;
   final List<String> epgUrls; // url-tvg del encabezado de una lista M3U
-  const Library(this.categories, this.channels, [this.epgUrls = const []]);
+  final AccountInfo? account; // vigencia y estado (solo cuentas Xtream)
+  const Library(this.categories, this.channels,
+      [this.epgUrls = const [], this.account]);
+}
+
+/// Estado y vigencia de la cuenta, tal como los informa el servidor.
+class AccountInfo {
+  final String status; // active, expired, banned, disabled...
+  final DateTime? expires; // null = sin vencimiento
+  final String maxConn;
+  final String activeConn;
+  final bool trial;
+  const AccountInfo({
+    this.status = '',
+    this.expires,
+    this.maxConn = '',
+    this.activeConn = '',
+    this.trial = false,
+  });
+
+  bool get expired =>
+      status == 'expired' ||
+      (expires != null && expires!.isBefore(DateTime.now()));
 }
 
 class Profile {

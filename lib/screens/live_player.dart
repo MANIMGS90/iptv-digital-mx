@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../epg.dart';
+import '../epg_names.dart';
 import '../iptv_service.dart';
 import '../main.dart';
 import '../models.dart';
@@ -165,9 +166,9 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
 
   /// La guia recuerda la categoria, favoritos y "solo con guia" (como Roku).
   Future<void> _loadGuidePrefs() async {
-    final cat = await Store.getStr('guide_cat');
-    final fav = await Store.getFlag('guide_fav', false);
-    final only = await Store.getFlag('guide_only', true);
+    final cat = await Store.getStr(Store.pk('guide_cat'));
+    final fav = await Store.getFlag(Store.pk('guide_fav'), false);
+    final only = await Store.getFlag(Store.pk('guide_only'), true);
     if (!mounted) return;
     setState(() {
       _cat = (cat != null && !Parental.i.isLocked('live', cat, _catName[cat] ?? ''))
@@ -183,9 +184,9 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
   }
 
   void _saveGuidePrefs() {
-    Store.setStr('guide_cat', _cat);
-    Store.setFlag('guide_fav', _favOnly);
-    Store.setFlag('guide_only', _onlyData);
+    Store.setStr(Store.pk('guide_cat'), _cat);
+    Store.setFlag(Store.pk('guide_fav'), _favOnly);
+    Store.setFlag(Store.pk('guide_only'), _onlyData);
   }
 
   void _onEpg() {
@@ -460,20 +461,55 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
   }
 
   // ---------------- guia completa ----------------
+  final Map<String, String> _normCache = {};
+  final Map<String, String> _looseCache = {};
+  String _nameNorm(Channel c) =>
+      _normCache.putIfAbsent(c.key, () => searchNorm(c.name));
+  String _nameLoose(Channel c) =>
+      _looseCache.putIfAbsent(c.key, () => epgLooseKey(c.name));
+
   void _applyFilter({String? focusKey}) {
     final prev = _gi;
     final cur = focusKey ??
         ((_gridList.isNotEmpty && _gi < _gridList.length)
             ? _gridList[_gi].key
             : _list[_i].key);
+    // BUSQUEDA GLOBAL (como filtro): con texto escrito se recorren TODOS los
+    // canales, sin importar la categoria ni "solo con guia". No distingue
+    // mayusculas, acentos ni signos, y si no hay resultados tolera letras mal
+    // escritas.
+    final qRaw = _query.trim();
+    if (qRaw.isNotEmpty) {
+      final qs = ChannelSearch(qRaw);
+      final vis = _visible().toList();
+      var found =
+          vis.where((c) => qs.matches(_nameNorm(c), _nameLoose(c))).toList();
+      if (found.isEmpty) {
+        found = vis.where((c) => qs.fuzzy(_nameNorm(c))).toList();
+      }
+      final ranked = [
+        for (var i = 0; i < found.length; i++)
+          (qs.rank(_nameNorm(found[i])), i, found[i])
+      ];
+      ranked.sort((a, b) {
+        final c = a.$1.compareTo(b.$1);
+        return c != 0 ? c : a.$2.compareTo(b.$2);
+      });
+      _gridList = [for (final r in ranked) r.$3];
+      var at = focusKey == null
+          ? 0
+          : _gridList.indexWhere((c) => c.key == focusKey);
+      if (at < 0) at = 0;
+      _gi = at;
+      _scrollToFocus();
+      return;
+    }
     Iterable<Channel> base = _visible();
     if (_favOnly) {
       base = base.where((c) => _favs.contains(c.key));
     } else if (_cat != '__all') {
       base = base.where((c) => c.category == _cat);
     }
-    final q = _query.trim().toLowerCase();
-    if (q.isNotEmpty) base = base.where((c) => c.name.toLowerCase().contains(q));
     final all = base.toList();
     var out = all;
     if (_onlyData) {
@@ -664,6 +700,10 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
           controller: c,
           autofocus: true,
           decoration: const InputDecoration(hintText: 'Nombre del canal'),
+          onChanged: (v) {
+            setState(() => _query = v);
+            _applyFilter();
+          },
           onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
         ),
         actions: [
@@ -1197,9 +1237,12 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
           child: Stack(
             children: [
               _gridList.isEmpty
-                  ? const Center(
-                      child: Text('No hay canales en esta vista.',
-                          style: TextStyle(color: Colors.white54)))
+                  ? Center(
+                      child: Text(
+                          _query.trim().isEmpty
+                              ? 'No hay canales en esta vista.'
+                              : 'Sin resultados para "${_query.trim()}"',
+                          style: const TextStyle(color: Colors.white54)))
                   : EpgGridPanel(
                       channels: _gridList,
                       progsOf: _progs,

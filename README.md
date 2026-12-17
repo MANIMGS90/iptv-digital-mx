@@ -105,3 +105,13 @@ En la pantalla de login hay varias formas:
 ## Ajustes v1.13
 - Al abrir la app (despues de cerrarla por completo) entra al HOME; el interruptor "Abrir directo en el ultimo canal" (Configuracion) ahora viene apagado y se puede encender si se quiere. El mosaico "TV en vivo" sigue abriendo el ultimo canal en pantalla completa.
 - Guia en el celular: el panel de arriba muestra la descripcion completa (2 lineas; al tocar un programa el panel crece y se puede deslizar para leerla toda). Con la descripcion abierta, la guia espera 25 s antes de cerrarse sola.
+
+## Perfiles independientes, buscador corregido y Home (v1.14)
+- **Cada perfil guarda sus propios datos** (servidor + usuario): favoritos, "Continuar viendo" de peliculas y series, ultimo canal y preferencias de la guia. Dos cuentas del mismo servidor ya no comparten nada. Al borrar un perfil tambien se borran sus datos.
+- **Buscador de la guia** (menu > Buscar canal...): busca en TODOS los canales (antes solo buscaba dentro de la categoria abierta), filtra mientras se escribe, no distingue mayusculas/acentos/signos, acepta palabras en cualquier orden o pegadas ("hbofamily"), entiende nombres disfrazados (E$PN) y, si no hay resultados, tolera letras mal escritas. Cada resultado muestra su categoria.
+- **Home**: el mosaico "TV en vivo" ya no muestra el ultimo canal. Se quito el interruptor de Configuracion: al abrir la app SIEMPRE entra al Home.
+
+## Vigencia de la cuenta y mosaico TV en vivo (v1.15)
+- El mosaico "TV en vivo" del Home ya no muestra texto debajo.
+- Configuracion > cuenta activa: Vencimiento (fecha y dias/horas restantes; en naranja si faltan 7 dias o menos, en rojo si vencio), Estado de la cuenta (activa, vencida, prueba) y Conexiones (en uso de maximo). Lo informa el servidor (Xtream: exp_date, status, max_connections, active_cons); las listas M3U no lo informan.
+- Si la cuenta esta vencida (o suspendida) al abrir la app o al iniciar sesion, no entra: cierra la sesion y vuelve a la pantalla de inicio con el aviso "Tu cuenta vencio el dd/mm/aaaa. Entra con otra cuenta." para entrar con otro perfil.

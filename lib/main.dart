@@ -77,6 +77,7 @@ class _SplashGateState extends State<SplashGate> {
     if (p != null) {
       try {
         lib = await IptvService.connect(p);
+        Store.setActive(p);
       } catch (e) {
         error = friendlyError(e);
         await Store.clearLast();

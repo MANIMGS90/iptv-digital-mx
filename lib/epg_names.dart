@@ -514,3 +514,102 @@ String epgFuzzyAlias(String a) {
   if (a == 'ci' || a == 'cl') return 'clan';
   return '';
 }
+
+// ---------------- Buscador de canales (tolerante) ----------------
+
+/// Texto para buscar: minusculas, sin acentos ni signos; letras "disfrazadas"
+/// (E$PN, SOUTH€AST, ⓃⒾⒸⓀ...) pasan a normales.
+String searchNorm(String s) {
+  var t = epgFoldFancy(s.toLowerCase());
+  const from = 'áéíóúüñ';
+  const to = 'aeiouun';
+  for (var i = 0; i < from.length; i++) {
+    t = t.replaceAll(from[i], to[i]);
+  }
+  t = t.replaceAll(r'$', 's').replaceAll('@', 'a');
+  return t.replaceAll(_rxNon, ' ').trim();
+}
+
+int _lev(String a, String b, int max) {
+  if ((a.length - b.length).abs() > max) return max + 1;
+  var prev = List<int>.generate(b.length + 1, (i) => i);
+  for (var i = 1; i <= a.length; i++) {
+    final cur = List<int>.filled(b.length + 1, 0);
+    cur[0] = i;
+    var rowMin = cur[0];
+    for (var j = 1; j <= b.length; j++) {
+      final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+      var v = prev[j - 1] + cost;
+      if (prev[j] + 1 < v) v = prev[j] + 1;
+      if (cur[j - 1] + 1 < v) v = cur[j - 1] + 1;
+      cur[j] = v;
+      if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+class ChannelSearch {
+  final String q;
+  final List<String> words;
+  final String compact;
+  final String loose;
+  ChannelSearch._(this.q, this.words, this.compact, this.loose);
+
+  factory ChannelSearch(String raw) {
+    final q = searchNorm(raw);
+    return ChannelSearch._(q, q.isEmpty ? <String>[] : q.split(' '),
+        q.replaceAll(' ', ''), epgLooseKey(raw));
+  }
+
+  /// Coincide si estan todas las palabras (en cualquier orden y sin importar
+  /// mayusculas/acentos), o escrito pegado ("hbofamily"), o por nombre "suelto".
+  bool matches(String name, String nameLoose) {
+    if (q.isEmpty) return true;
+    var all = true;
+    for (final w in words) {
+      if (!name.contains(w)) {
+        all = false;
+        break;
+      }
+    }
+    if (all) return true;
+    if (compact.length >= 2 && name.replaceAll(' ', '').contains(compact)) {
+      return true;
+    }
+    return loose.length >= 2 && nameLoose.contains(loose);
+  }
+
+  /// Si no hubo resultados: tolera una o dos letras mal escritas o faltantes.
+  bool fuzzy(String name) {
+    if (words.isEmpty) return false;
+    final toks = name.split(' ');
+    for (final w in words) {
+      if (w.length < 3) {
+        if (!name.contains(w)) return false;
+        continue;
+      }
+      final max = w.length >= 7 ? 2 : 1;
+      var ok = false;
+      for (final t in toks) {
+        if (t.isEmpty) continue;
+        final head = t.length > w.length ? t.substring(0, w.length) : t;
+        if (_lev(w, head, max) <= max || _lev(w, t, max) <= max) {
+          ok = true;
+          break;
+        }
+      }
+      if (!ok) return false;
+    }
+    return true;
+  }
+
+  /// Menor = mejor: primero los nombres que empiezan igual que lo escrito.
+  int rank(String name) {
+    if (name.startsWith(q)) return 0;
+    final i = name.indexOf(words.first);
+    return i < 0 ? 999 : 1 + i;
+  }
+}

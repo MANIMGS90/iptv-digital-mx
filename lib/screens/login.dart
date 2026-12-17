@@ -85,6 +85,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       final lib = await IptvService.connect(p);
+      Store.setActive(p);
       await Store.saveProfile(p);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../epg.dart';
 import '../main.dart';
 import '../models.dart';
+import '../util.dart';
 import '../storage.dart';
 import '../parental.dart';
 import 'login.dart';
@@ -21,7 +22,6 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _prov = true;
-  bool _auto = false;
   List<String> _urls = [];
 
   @override
@@ -33,11 +33,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _load() async {
     final p = await Store.getFlag('epg_provider', true);
     final u = await Store.epgUrls();
-    final a = await Store.getFlag('auto_resume', false);
     if (mounted) {
       setState(() {
         _prov = p;
-        _auto = a;
         _urls = List<String>.from(u);
       });
     }
@@ -107,6 +105,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() {});
   }
 
+  /// Vigencia y estado de la cuenta activa (la informa el servidor).
+  List<Widget> _accountTiles() {
+    final a = widget.lib.account;
+    if (a == null) {
+      return const [
+        ListTile(
+          leading: Icon(Icons.event_busy),
+          title: Text('Vencimiento'),
+          subtitle: Text('Esta lista no informa su vencimiento'),
+        ),
+      ];
+    }
+    String venc;
+    var color = Colors.white70;
+    if (a.expires == null) {
+      venc = 'Sin vencimiento';
+    } else {
+      final left = a.expires!.difference(DateTime.now());
+      final when = fmtDate(a.expires!);
+      if (left.isNegative) {
+        venc = '$when · VENCIDA';
+        color = Colors.redAccent;
+      } else if (left.inDays >= 1) {
+        venc = '$when · faltan ${left.inDays} días';
+        if (left.inDays <= 7) color = Colors.orangeAccent;
+      } else {
+        venc = '$when · faltan ${left.inHours} horas';
+        color = Colors.orangeAccent;
+      }
+    }
+    final estado = a.expired
+        ? 'Vencida'
+        : (a.status.isEmpty || a.status == 'active')
+            ? 'Activa'
+            : a.status;
+    return [
+      ListTile(
+        leading: Icon(Icons.event_available, color: color),
+        title: const Text('Vencimiento'),
+        subtitle: Text(venc, style: TextStyle(color: color)),
+      ),
+      ListTile(
+        leading: const Icon(Icons.verified_user_outlined),
+        title: const Text('Estado de la cuenta'),
+        subtitle: Text(a.trial ? '$estado · cuenta de prueba' : estado),
+      ),
+      if (a.maxConn.isNotEmpty)
+        ListTile(
+          leading: const Icon(Icons.devices),
+          title: const Text('Conexiones'),
+          subtitle: Text(a.activeConn.isEmpty
+              ? 'Máximo ${a.maxConn} a la vez'
+              : '${a.activeConn} en uso de ${a.maxConn}'),
+        ),
+    ];
+  }
+
   Future<void> _logout() async {
     await Store.clearLast();
     if (!mounted) return;
@@ -125,6 +180,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: const Text('Lista activa'),
             subtitle: Text(widget.profile.name),
           ),
+          ..._accountTiles(),
           ListTile(
             leading: const Icon(Icons.logout),
             title: const Text('Cambiar de lista / cerrar sesión'),
@@ -138,17 +194,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 : 'PIN para bloquear categorías y adultos'),
             trailing: const Icon(Icons.chevron_right),
             onTap: _openParental,
-          ),
-          SwitchListTile(
-            secondary: const Icon(Icons.play_circle_outline),
-            title: const Text('Abrir directo en el último canal'),
-            subtitle: const Text(
-                'Al abrir la app reanuda el canal que veías, en pantalla completa'),
-            value: _auto,
-            onChanged: (v) async {
-              setState(() => _auto = v);
-              await Store.setFlag('auto_resume', v);
-            },
           ),
           const Divider(),
           const Padding(

@@ -1,8 +1,24 @@
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'models.dart';
 
 class Store {
+  // ---- datos separados por perfil ----
+  // Favoritos, "continuar viendo", ultimo canal y preferencias de la guia se
+  // guardan por perfil (servidor + usuario): dos cuentas, aunque sean del mismo
+  // servidor, NO comparten nada.
+  static String _ns = '';
+
+  static String _nsOf(Profile p) =>
+      md5.convert(utf8.encode(p.id)).toString().substring(0, 12);
+
+  /// Se llama al entrar con un perfil (antes de abrir el Home).
+  static void setActive(Profile p) => _ns = _nsOf(p);
+
+  /// Nombre de llave propio del perfil activo.
+  static String pk(String base) => _ns.isEmpty ? base : '$base@$_ns';
+
   static Future<List<Profile>> profiles() async {
     final sp = await SharedPreferences.getInstance();
     final raw = sp.getString('profiles');
@@ -32,6 +48,18 @@ class Store {
     list.removeWhere((e) => e.id == p.id);
     await sp.setString('profiles', jsonEncode(list.map((e) => e.toJson()).toList()));
     if (sp.getString('last') == p.id) await sp.remove('last');
+    // al borrar el perfil se borran tambien sus datos propios
+    final ns = _nsOf(p);
+    for (final b in [
+      'favs',
+      'progress',
+      'lastChannel',
+      'guide_cat',
+      'guide_fav',
+      'guide_only'
+    ]) {
+      await sp.remove('$b@$ns');
+    }
   }
 
   static Future<Profile?> lastProfile() async {
@@ -51,18 +79,18 @@ class Store {
 
   static Future<Set<String>> favorites() async {
     final sp = await SharedPreferences.getInstance();
-    return (sp.getStringList('favs') ?? <String>[]).toSet();
+    return (sp.getStringList(pk('favs')) ?? <String>[]).toSet();
   }
 
   static Future<void> saveFavorites(Set<String> f) async {
     final sp = await SharedPreferences.getInstance();
-    await sp.setStringList('favs', f.toList());
+    await sp.setStringList(pk('favs'), f.toList());
   }
 
   // ---------- Continuar viendo ----------
   static Future<Map<String, dynamic>> _progressMap() async {
     final sp = await SharedPreferences.getInstance();
-    final raw = sp.getString('progress');
+    final raw = sp.getString(pk('progress'));
     if (raw == null) return {};
     try {
       return Map<String, dynamic>.from(jsonDecode(raw) as Map);
@@ -82,14 +110,14 @@ class Store {
         m.remove(k);
       }
     }
-    await sp.setString('progress', jsonEncode(m));
+    await sp.setString(pk('progress'), jsonEncode(m));
   }
 
   static Future<void> clearProgress(String key) async {
     final sp = await SharedPreferences.getInstance();
     final m = await _progressMap();
     if (m.remove(key) != null) {
-      await sp.setString('progress', jsonEncode(m));
+      await sp.setString(pk('progress'), jsonEncode(m));
     }
   }
 
@@ -118,12 +146,12 @@ class Store {
 
   static Future<String?> lastChannel() async {
     final sp = await SharedPreferences.getInstance();
-    return sp.getString('lastChannel');
+    return sp.getString(pk('lastChannel'));
   }
 
   static Future<void> setLastChannel(String key) async {
     final sp = await SharedPreferences.getInstance();
-    await sp.setString('lastChannel', key);
+    await sp.setString(pk('lastChannel'), key);
   }
 
   // ---------- Guia de programacion ----------

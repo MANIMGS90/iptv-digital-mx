@@ -29,7 +29,6 @@ class _TileData {
 
 class _HomeScreenState extends State<HomeScreen> {
   final EpgController _epg = EpgController();
-  String _lastName = '';
   late final Map<String, String> _catName = {
     for (final c in widget.lib.categories) c.id: c.name
   };
@@ -43,8 +42,6 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _epg.load(widget.profile, widget.lib);
-    _loadLastName();
-    _maybeAutoOpen();
   }
 
   @override
@@ -68,12 +65,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return i;
   }
 
-  Future<void> _loadLastName() async {
-    final i = await _lastIndex();
-    if (!mounted) return;
-    setState(() => _lastName = i < 0 ? '' : widget.lib.channels[i].name);
-  }
-
   /// TV en vivo: como en el Roku, abre DIRECTO en pantalla completa con el
   /// ultimo canal visto (o el primero). No hay lista de canales: se cambia de
   /// canal con arriba/abajo y se explora desde la guia completa.
@@ -90,31 +81,15 @@ class _HomeScreenState extends State<HomeScreen> {
       index: idx,
       startGrid: startGrid,
     ));
-    _loadLastName();
   }
 
-  /// Al abrir la app reanuda el ultimo canal en pantalla completa
-  /// (se puede apagar en Configuracion).
-  Future<void> _maybeAutoOpen() async {
-    final on = await Store.getFlag('auto_resume', false);
-    if (!on) return;
-    final idx = await _lastIndex();
-    if (idx < 0 || !mounted) return;
-    await _openLive();
-  }
 
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final wide = size.width >= 720;
     final tiles = <_TileData>[
-      _TileData(
-          Icons.live_tv,
-          'TV en vivo',
-          _lastName.isEmpty
-              ? '${widget.lib.channels.length} canales'
-              : 'Último: $_lastName',
-          _openLive),
+      _TileData(Icons.live_tv, 'TV en vivo', '', _openLive),
       if (_hasVod)
         _TileData(Icons.movie, 'Películas', 'Catálogo VOD',
             () => _go(MoviesScreen(profile: widget.profile))),
@@ -241,11 +216,14 @@ class _TileState extends State<_Tile> {
                     color: Colors.white,
                     fontSize: 17,
                     fontWeight: FontWeight.bold)),
-            const SizedBox(height: 2),
-            Text(d.sub,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Color(0xFFE6D9FF), fontSize: 12)),
+            if (d.sub.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(d.sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      const TextStyle(color: Color(0xFFE6D9FF), fontSize: 12)),
+            ],
           ],
         ),
       ),
