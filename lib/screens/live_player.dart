@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:video_player/video_player.dart';
+import 'package:media_kit/media_kit.dart' show Player;
+import 'package:media_kit_video/media_kit_video.dart'
+    show Video, VideoController, NoVideoControls;
 import 'package:wakelock_plus/wakelock_plus.dart';
+import '../engine.dart';
 import '../epg.dart';
 import '../epg_names.dart';
 import '../iptv_service.dart';
@@ -69,7 +72,9 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
   // reproduccion
   late List<Channel> _list;
   late int _i;
-  VideoPlayerController? _c;
+  late final Player _p = createPlayer(); // motor mpv/FFmpeg
+  late final VideoController _vc = VideoController(_p);
+  bool _started = false; // ya hay imagen y audio corriendo
   int _token = 0;
   bool _loading = true;
   String? _err;
@@ -157,7 +162,7 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
     _gridIdle?.cancel();
     _scroll.dispose();
     _menuScroll.dispose();
-    _c?.dispose();
+    _p.dispose();
     SystemChrome.setPreferredOrientations([]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     WakelockPlus.disable();
@@ -216,7 +221,6 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
 
   void _onWatchdog() {
     if (!mounted || _list.isEmpty) return;
-    final c = _c;
     // error visible: reintenta solo a los ~30 s
     if (_err != null) {
       if (++_errTicks >= 6) {
@@ -226,7 +230,7 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
       return;
     }
     _errTicks = 0;
-    if (c == null || !c.value.isInitialized) {
+    if (!_started) {
       // cargando demasiado tiempo (capa 2)
       if (++_safetyTicks >= 18) {
         _safetyTicks = 0;
@@ -235,9 +239,9 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
       return;
     }
     _safetyTicks = 0;
-    final v = c.value;
-    final pos = v.position;
-    if (v.isPlaying && !v.isBuffering && _lastPos != null && pos == _lastPos) {
+    final st = _p.state;
+    final pos = st.position;
+    if (st.playing && !st.buffering && _lastPos != null && pos == _lastPos) {
       if (++_stuckTicks >= 4) {
         _stuckTicks = 0;
         _open(); // capa 1: reconectar
@@ -256,41 +260,24 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
   // ---------------- reproduccion ----------------
   Future<void> _open() async {
     final token = ++_token;
-    final old = _c;
     setState(() {
-      _c = null;
+      _started = false;
       _loading = true;
       _err = null;
     });
-    await WidgetsBinding.instance.endOfFrame;
-    await old?.dispose();
     final ch = _list[_i];
     Store.setLastChannel(stableId(ch));
     _resetWatchdog();
     _ensureShort(ch);
     for (final url in ch.urls) {
-      final c = VideoPlayerController.networkUrl(Uri.parse(url),
-          httpHeaders: kHeaders);
-      try {
-        await c.initialize().timeout(const Duration(seconds: 30));
-        if (!mounted || token != _token) {
-          await c.dispose();
-          return;
-        }
-        c.addListener(() {
-          if (mounted && token == _token && c.value.hasError && _err == null) {
-            setState(() => _err = 'Se cortó la señal de este canal.');
-          }
-        });
-        await c.play();
+      final ok = await openAndWait(_p, url);
+      if (!mounted || token != _token) return;
+      if (ok) {
         setState(() {
-          _c = c;
+          _started = true;
           _loading = false;
         });
         return;
-      } catch (_) {
-        await c.dispose();
-        if (!mounted || token != _token) return;
       }
     }
     if (mounted && token == _token) {
@@ -870,8 +857,7 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
       return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.mediaPlayPause) {
-      final c = _c;
-      if (c != null) c.value.isPlaying ? c.pause() : c.play();
+      _p.playOrPause();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -951,16 +937,12 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
   }
 
   Widget _video({required bool contain}) {
-    final c = _c;
-    if (c == null || !c.value.isInitialized) return const SizedBox.shrink();
-    final v = c.value;
-    final w = v.size.width == 0 ? 16.0 : v.size.width;
-    final h = v.size.height == 0 ? 9.0 : v.size.height;
     return SizedBox.expand(
-      child: FittedBox(
+      child: Video(
+        controller: _vc,
+        controls: NoVideoControls,
         fit: (contain && !_fill) ? BoxFit.contain : BoxFit.cover,
-        clipBehavior: Clip.hardEdge,
-        child: SizedBox(width: w, height: h, child: VideoPlayer(c)),
+        fill: Colors.black,
       ),
     );
   }

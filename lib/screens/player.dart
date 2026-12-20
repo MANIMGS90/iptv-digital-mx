@@ -1,17 +1,20 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:video_player/video_player.dart';
+import 'package:media_kit/media_kit.dart' show Player;
+import 'package:media_kit_video/media_kit_video.dart'
+    show Video, VideoController, NoVideoControls;
 import 'package:wakelock_plus/wakelock_plus.dart';
-import '../iptv_service.dart';
+import '../engine.dart';
 import '../main.dart';
 import '../models.dart';
 import '../storage.dart';
 import '../util.dart';
 
-/// Reproductor. En vivo: arriba/abajo cambian de canal. En peliculas y
-/// series ([vod] = true): barra de progreso, pausa, adelantar/retroceder 10 s
-/// (izquierda/derecha en el control) y paso automatico al siguiente episodio.
+/// Reproductor de peliculas y series (motor mpv/FFmpeg: se oyen todos los
+/// audios). Barra de progreso con tiempos, pausa, +/-10 s (izquierda/derecha
+/// en el control), paso automatico al siguiente episodio y guardado de donde
+/// se quedo el usuario.
 class PlayerScreen extends StatefulWidget {
   final List<Channel> channels;
   final int index;
@@ -30,15 +33,19 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> {
   late int _i;
-  VideoPlayerController? _c;
+  late final Player _p = createPlayer();
+  late final VideoController _vc = VideoController(_p);
   int _token = 0;
   bool _loading = true;
   bool _overlay = true;
   bool _advanced = false;
+  bool _started = false;
   String? _err;
+  double? _drag;
   Timer? _hide;
   Timer? _saver;
   Duration? _resume;
+  StreamSubscription<bool>? _doneSub;
 
   @override
   void initState() {
@@ -48,6 +55,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (widget.vod) {
       _saver = Timer.periodic(const Duration(seconds: 5), (_) => _saveProgress());
     }
+    _doneSub = _p.stream.completed.listen((done) {
+      if (done &&
+          mounted &&
+          widget.vod &&
+          widget.channels.length > 1 &&
+          !_advanced) {
+        _advanced = true;
+        _step(1);
+      }
+    });
     SystemChrome.setPreferredOrientations(
         [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -60,8 +77,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _token++;
     _hide?.cancel();
     _saver?.cancel();
+    _doneSub?.cancel();
     _saveProgress();
-    _c?.dispose();
+    _p.dispose();
     SystemChrome.setPreferredOrientations([]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     WakelockPlus.disable();
@@ -70,10 +88,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// Guarda donde se quedo el usuario (solo peliculas y series).
   void _saveProgress() {
-    final c = _c;
-    if (!widget.vod || c == null || !c.value.isInitialized) return;
-    final dur = c.value.duration;
-    final pos = c.value.position;
+    if (!widget.vod || !_started) return;
+    final dur = _p.state.duration;
+    final pos = _p.state.position;
     if (dur.inSeconds < 60) return;
     final ch = widget.channels[_i];
     if (pos.inMilliseconds >= dur.inMilliseconds * 0.95) {
@@ -95,53 +112,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _open() async {
     final token = ++_token;
-    final old = _c;
     _advanced = false;
     setState(() {
-      _c = null;
+      _started = false;
       _loading = true;
       _err = null;
       _overlay = true;
     });
-    await WidgetsBinding.instance.endOfFrame;
-    await old?.dispose();
     final ch = widget.channels[_i];
     for (final url in ch.urls) {
-      final c = VideoPlayerController.networkUrl(Uri.parse(url),
-          httpHeaders: kHeaders);
-      try {
-        await c.initialize().timeout(const Duration(seconds: 30));
-        if (!mounted || token != _token) {
-          await c.dispose();
-          return;
-        }
-        if (_resume != null) {
-          await c.seekTo(_resume!);
-          _resume = null;
-        }
-        c.addListener(() {
-          if (!mounted || token != _token) return;
-          if (c.value.hasError && _err == null) {
-            setState(() => _err = 'Se cortó la señal de este contenido.');
-          }
-          if (widget.vod &&
-              widget.channels.length > 1 &&
-              !_advanced &&
-              c.value.isCompleted) {
-            _advanced = true;
-            _step(1);
-          }
-        });
-        await c.play();
+      final ok = await openAndWait(_p, url, start: _resume);
+      if (!mounted || token != _token) return;
+      if (ok) {
+        _resume = null;
         setState(() {
-          _c = c;
+          _started = true;
           _loading = false;
         });
         _scheduleHide();
         return;
-      } catch (_) {
-        await c.dispose();
-        if (!mounted || token != _token) return;
       }
     }
     if (mounted && token == _token) {
@@ -181,25 +170,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _seek(int sec) async {
-    final c = _c;
-    if (c == null) return;
-    final pos = await c.position ?? Duration.zero;
-    final dur = c.value.duration;
-    var t = pos + Duration(seconds: sec);
+    final dur = _p.state.duration;
+    var t = _p.state.position + Duration(seconds: sec);
     if (t < Duration.zero) t = Duration.zero;
-    if (t > dur) t = dur;
-    await c.seekTo(t);
+    if (dur > Duration.zero && t > dur) t = dur;
+    await _p.seek(t);
     if (mounted) _showOverlay();
   }
 
   void _togglePlay() {
-    final c = _c;
-    if (c == null) return;
-    if (c.value.isPlaying) {
-      c.pause();
-    } else {
-      c.play();
-    }
+    _p.playOrPause();
     _showOverlay();
   }
 
@@ -234,10 +214,114 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return KeyEventResult.ignored;
   }
 
+  Widget _bottomBar() {
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            colors: [Colors.black87, Colors.transparent],
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StreamBuilder<Duration>(
+              stream: _p.stream.position,
+              initialData: _p.state.position,
+              builder: (_, sp) => StreamBuilder<Duration>(
+                stream: _p.stream.duration,
+                initialData: _p.state.duration,
+                builder: (_, sd) {
+                  final pos = sp.data ?? Duration.zero;
+                  final dur = sd.data ?? Duration.zero;
+                  final left = dur - pos;
+                  final rest = left.isNegative ? Duration.zero : left;
+                  final end = DateTime.now().add(rest).toUtc();
+                  final v = dur.inMilliseconds <= 0
+                      ? 0.0
+                      : (pos.inMilliseconds / dur.inMilliseconds)
+                          .clamp(0.0, 1.0)
+                          .toDouble();
+                  return Column(
+                    children: [
+                      Row(
+                        children: [
+                          Text('${fmtDur(pos)} / ${fmtDur(dur)}',
+                              style: const TextStyle(
+                                  fontSize: 15, fontWeight: FontWeight.w600)),
+                          const Spacer(),
+                          Text(
+                              'Faltan ${fmtDur(rest)}  ·  Termina ${fmtClock(end)}',
+                              style: const TextStyle(
+                                  fontSize: 13, color: Colors.white70)),
+                        ],
+                      ),
+                      SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          trackHeight: 3,
+                          thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 6),
+                          overlayShape: SliderComponentShape.noOverlay,
+                        ),
+                        child: Slider(
+                          value: _drag ?? v,
+                          activeColor: kAccent,
+                          inactiveColor: Colors.white24,
+                          onChanged: (x) => setState(() => _drag = x),
+                          onChangeEnd: (x) {
+                            _p.seek(Duration(
+                                milliseconds:
+                                    (x * dur.inMilliseconds).round()));
+                            setState(() => _drag = null);
+                          },
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  iconSize: 36,
+                  icon: const Icon(Icons.replay_10),
+                  onPressed: () => _seek(-10),
+                ),
+                StreamBuilder<bool>(
+                  stream: _p.stream.playing,
+                  initialData: _p.state.playing,
+                  builder: (_, s) => IconButton(
+                    iconSize: 52,
+                    icon: Icon(s.data == true
+                        ? Icons.pause_circle
+                        : Icons.play_circle),
+                    onPressed: _togglePlay,
+                  ),
+                ),
+                IconButton(
+                  iconSize: 36,
+                  icon: const Icon(Icons.forward_10),
+                  onPressed: () => _seek(10),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ch = widget.channels[_i];
-    final c = _c;
     final multi = widget.channels.length > 1;
     return Scaffold(
       backgroundColor: Colors.black,
@@ -250,14 +334,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (c != null && c.value.isInitialized)
-                Center(
-                  child: AspectRatio(
-                    aspectRatio:
-                        c.value.aspectRatio == 0 ? 16 / 9 : c.value.aspectRatio,
-                    child: VideoPlayer(c),
-                  ),
-                ),
+              Video(
+                controller: _vc,
+                controls: NoVideoControls,
+                fill: Colors.black,
+              ),
               if (_loading)
                 const Center(child: CircularProgressIndicator(color: kAccent)),
               if (_err != null)
@@ -315,84 +396,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     ),
                   ),
                 ),
-              if (_overlay && widget.vod && c != null && c.value.isInitialized)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [Colors.black87, Colors.transparent],
-                      ),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ValueListenableBuilder<VideoPlayerValue>(
-                          valueListenable: c,
-                          builder: (_, v, __) {
-                            final left = v.duration - v.position;
-                            final rest = left.isNegative ? Duration.zero : left;
-                            final end = DateTime.now().add(rest).toUtc();
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: Row(
-                                children: [
-                                  Text(
-                                      '${fmtDur(v.position)} / ${fmtDur(v.duration)}',
-                                      style: const TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w600)),
-                                  const Spacer(),
-                                  Text(
-                                      'Faltan ${fmtDur(rest)}  ·  Termina ${fmtClock(end)}',
-                                      style: const TextStyle(
-                                          fontSize: 13, color: Colors.white70)),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                        VideoProgressIndicator(
-                          c,
-                          allowScrubbing: true,
-                          colors: const VideoProgressColors(
-                              playedColor: kAccent,
-                              bufferedColor: Colors.white24),
-                        ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            IconButton(
-                              iconSize: 36,
-                              icon: const Icon(Icons.replay_10),
-                              onPressed: () => _seek(-10),
-                            ),
-                            ValueListenableBuilder<VideoPlayerValue>(
-                              valueListenable: c,
-                              builder: (_, v, __) => IconButton(
-                                iconSize: 52,
-                                icon: Icon(v.isPlaying
-                                    ? Icons.pause_circle
-                                    : Icons.play_circle),
-                                onPressed: _togglePlay,
-                              ),
-                            ),
-                            IconButton(
-                              iconSize: 36,
-                              icon: const Icon(Icons.forward_10),
-                              onPressed: () => _seek(10),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              if (_overlay && widget.vod && _started) _bottomBar(),
             ],
           ),
         ),

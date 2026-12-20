@@ -3,6 +3,7 @@ import 'models.dart';
 import 'iptv_service.dart';
 import 'storage.dart';
 import 'screens/login.dart';
+import 'package:media_kit/media_kit.dart' show MediaKit;
 import 'parental.dart';
 import 'screens/home.dart';
 
@@ -15,6 +16,7 @@ const kPurpleBg = Color(0xFF1A0B3D);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  MediaKit.ensureInitialized();
   await Parental.i.load();
   runApp(const App());
 }

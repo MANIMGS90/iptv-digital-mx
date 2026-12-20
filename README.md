@@ -115,3 +115,9 @@ En la pantalla de login hay varias formas:
 - El mosaico "TV en vivo" del Home ya no muestra texto debajo.
 - Configuracion > cuenta activa: Vencimiento (fecha y dias/horas restantes; en naranja si faltan 7 dias o menos, en rojo si vencio), Estado de la cuenta (activa, vencida, prueba) y Conexiones (en uso de maximo). Lo informa el servidor (Xtream: exp_date, status, max_connections, active_cons); las listas M3U no lo informan.
 - Si la cuenta esta vencida (o suspendida) al abrir la app o al iniciar sesion, no entra: cierra la sesion y vuelve a la pantalla de inicio con el aviso "Tu cuenta vencio el dd/mm/aaaa. Entra con otra cuenta." para entrar con otro perfil.
+
+## Audio en todos los canales: motor mpv + FFmpeg (v1.16)
+- Antes la app usaba el reproductor normal de Android (ExoPlayer), que en muchos equipos NO trae el decodificador de audio Dolby Digital (AC3), Dolby Digital Plus (E-AC3) ni DTS: el canal se veia pero no se oia, y en VLC u otros si.
+- Ahora el video se reproduce con **media_kit (mpv + FFmpeg)**, como VLC: decodifica por software AC3, E-AC3, DTS, MP2, AAC-LATM, etc. El video sigue usando aceleracion por hardware.
+- Audio 5.1 se mezcla a estereo con volumen normalizado, para que siempre se oiga; el User-Agent de reproductor IPTV se manda en todas las peticiones.
+- Aplica a TV en vivo y a peliculas/series. La app pesa mas (incluye las librerias FFmpeg/mpv) y la primera compilacion tarda mas.
