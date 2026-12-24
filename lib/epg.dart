@@ -210,6 +210,7 @@ class EpgSource {
 class EpgController extends ChangeNotifier {
   final List<EpgSource> sources = [];
   bool loading = false;
+  bool providerOn = true; // interruptor "usar la guia del servidor"
   int _gen = 0;
   bool _disposed = false;
   bool _fuzzy = false; // busqueda aproximada lista (se activa al terminar de cargar)
@@ -244,6 +245,7 @@ class EpgController extends ChangeNotifier {
     notifyListeners();
 
     final useProvider = await Store.getFlag('epg_provider', true);
+    providerOn = useProvider;
     final extras = await Store.epgUrls();
     if (gen != _gen) return;
 
@@ -338,8 +340,20 @@ class EpgController extends ChangeNotifier {
   List<String> _keysOf(Channel c) =>
       _chKeys.putIfAbsent(c.key, () => epgChannelKeys(c.name));
 
+  // Algunos servidores mandan un solo "programa" larguisimo (ej. BITME
+  // 01:00-07:00: "Programacion continua, sin horario fijo"). No es programacion
+  // real: se trata como si el servidor no trajera guia de ese canal para que
+  // la guia integrada (o la siguiente fuente) lo llene con programas de verdad.
+  static final _fillerRx = RegExp(
+      r'programaci[oó]n continua|sin horario|contenido continuo|24\s*horas|24\s*/\s*7',
+      caseSensitive: false);
+
+  static bool _isFiller(Programme p) =>
+      p.stop.difference(p.start).inMinutes >= 300 || _fillerRx.hasMatch(p.desc);
+
+  /// Hay programacion REAL vigente o futura (ignora los programas "relleno").
   bool _current(List<Programme> l, DateTime now) =>
-      l.any((p) => p.stop.isAfter(now));
+      l.any((p) => p.stop.isAfter(now) && !_isFiller(p));
 
   /// Programas del canal. El servidor es la fuente principal; si no trae
   /// programacion vigente para ese canal, se rellena con la siguiente fuente:

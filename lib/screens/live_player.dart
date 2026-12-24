@@ -327,7 +327,8 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
   List<Programme> _progs(Channel c) {
     final l = widget.epg.forChannel(c);
     if (l.isNotEmpty) return l;
-    return _short[c.sid] ?? const [];
+    // la guia corta viene del SERVIDOR: si se apago la guia del servidor, no se usa
+    return widget.epg.providerOn ? (_short[c.sid] ?? const []) : const [];
   }
 
   Programme? _nowIn(List<Programme> l) {
@@ -339,6 +340,7 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
   }
 
   void _ensureShort(Channel c) {
+    if (!widget.epg.providerOn) return;
     if (widget.profile.mode != 'xtream' || c.sid.isEmpty) return;
     if (widget.epg.forChannel(c).isNotEmpty) return;
     if (!_shortTried.add(c.sid)) return;

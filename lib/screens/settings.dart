@@ -261,8 +261,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               : Colors.white54),
                     ),
                     title: Text(s.label),
-                    subtitle: Text(s.status,
-                        maxLines: 2, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(
+                        s.ok
+                            ? 'Lista · ${s.progs.length} canales con programación'
+                            : s.status,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
                   ),
               ],
             ),

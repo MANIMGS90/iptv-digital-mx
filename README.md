@@ -121,3 +121,8 @@ En la pantalla de login hay varias formas:
 - Ahora el video se reproduce con **media_kit (mpv + FFmpeg)**, como VLC: decodifica por software AC3, E-AC3, DTS, MP2, AAC-LATM, etc. El video sigue usando aceleracion por hardware.
 - Audio 5.1 se mezcla a estereo con volumen normalizado, para que siempre se oiga; el User-Agent de reproductor IPTV se manda en todas las peticiones.
 - Aplica a TV en vivo y a peliculas/series. La app pesa mas (incluye las librerias FFmpeg/mpv) y la primera compilacion tarda mas.
+
+## Guia: programacion "continua" del servidor y interruptor (v1.17)
+- Si el servidor manda para un canal un solo "programa" larguisimo o de relleno (ej. BITME 01:00-07:00 "Programacion continua, sin horario fijo": 5 horas o mas, o que diga programacion continua / sin horario / 24 horas / 24/7) NO cuenta como programacion real: ese canal se llena con la guia integrada (o la siguiente fuente), que si trae los programas de verdad. Si ninguna fuente trae algo mejor, se sigue mostrando lo del servidor.
+- Interruptor "Usar la guia del servidor" (Configuracion): una sola guia alimenta la mini guia y la guia completa. Al apagarlo tambien se deja de usar la guia corta del servidor (antes seguia mostrando programacion vieja del servidor).
+- Configuracion muestra cuantos canales con programacion trajo cada fuente.
