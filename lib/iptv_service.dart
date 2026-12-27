@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'cat_order.dart';
 import 'models.dart';
 import 'util.dart';
 
@@ -468,8 +469,10 @@ class IptvService {
     return compute(_buildEpisodes, {..._creds(p), 'body': body});
   }
   static Future<Library> connect(Profile p) async {
-    if (p.mode == 'm3u') return _loadM3u(p.m3u.trim());
-    return _connectXtream(p);
+    final lib = p.mode == 'm3u'
+        ? await _loadM3u(p.m3u.trim())
+        : await _connectXtream(p);
+    return arrangeLibrary(lib);
   }
 
   static Future<Library> _loadM3u(String url) async {

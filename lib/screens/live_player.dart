@@ -176,8 +176,11 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
     final only = await Store.getFlag(Store.pk('guide_only'), true);
     if (!mounted) return;
     setState(() {
-      _cat = (cat != null && !Parental.i.isLocked('live', cat, _catName[cat] ?? ''))
-          ? cat
+      // sin categoria guardada (primera vez): la del canal que se ve (Mexico)
+      final want = cat ?? _list[_i].category;
+      final known = want == '__all' || _catName.containsKey(want);
+      _cat = (known && !Parental.i.isLocked('live', want, _catName[want] ?? ''))
+          ? want
           : '__all';
       _favOnly = fav;
       _onlyData = only;

@@ -126,3 +126,7 @@ En la pantalla de login hay varias formas:
 - Si el servidor manda para un canal un solo "programa" larguisimo o de relleno (ej. BITME 01:00-07:00 "Programacion continua, sin horario fijo": 5 horas o mas, o que diga programacion continua / sin horario / 24 horas / 24/7) NO cuenta como programacion real: ese canal se llena con la guia integrada (o la siguiente fuente), que si trae los programas de verdad. Si ninguna fuente trae algo mejor, se sigue mostrando lo del servidor.
 - Interruptor "Usar la guia del servidor" (Configuracion): una sola guia alimenta la mini guia y la guia completa. Al apagarlo tambien se deja de usar la guia corta del servidor (antes seguia mostrando programacion vieja del servidor).
 - Configuracion muestra cuantos canales con programacion trajo cada fuente.
+
+## Orden de categorias como en el Roku (v1.18)
+- TV en vivo: Mexico, Cine, Infantil, Musica, Cultura, Deportes y eventos, 24/7, las demas (incluye radio) y al final Adultos.
+- La primera vez abre directo el primer canal de Mexico y la guia queda en esa categoria.
