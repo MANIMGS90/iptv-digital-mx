@@ -9,6 +9,7 @@ import '../engine.dart';
 import '../epg.dart';
 import '../epg_names.dart';
 import '../iptv_service.dart';
+import '../logos.dart';
 import '../main.dart';
 import '../models.dart';
 import '../parental.dart';
@@ -1010,20 +1011,6 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
     );
   }
 
-  Widget _logo(String url, double s) {
-    return SizedBox(
-      width: s,
-      height: s,
-      child: url.isEmpty
-          ? const Icon(Icons.tv, color: Colors.white38)
-          : Image.network(url,
-              fit: BoxFit.contain,
-              cacheWidth: 160,
-              errorBuilder: (_, __, ___) =>
-                  const Icon(Icons.tv, color: Colors.white38)),
-    );
-  }
-
   Widget _miniGuide() {
     final ch = _list[_i];
     final progs = _progs(ch);
@@ -1057,7 +1044,7 @@ class _LivePlayerScreenState extends State<LivePlayerScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _logo(ch.logo, 58),
+              ChannelLogo(ch, size: 58),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

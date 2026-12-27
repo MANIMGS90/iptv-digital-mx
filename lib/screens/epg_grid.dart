@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../logos.dart';
 import '../main.dart';
 import '../models.dart';
 import '../util.dart';
@@ -244,17 +245,7 @@ class EpgGridPanel extends StatelessWidget {
                         style: const TextStyle(
                             color: Colors.white54, fontSize: 12)),
                   ),
-                  SizedBox(
-                    width: 34,
-                    height: 34,
-                    child: c.logo.isEmpty
-                        ? const Icon(Icons.tv, color: Colors.white38, size: 20)
-                        : Image.network(c.logo,
-                            fit: BoxFit.contain,
-                            cacheWidth: 100,
-                            errorBuilder: (_, __, ___) => const Icon(Icons.tv,
-                                color: Colors.white38, size: 20)),
-                  ),
+                  ChannelLogo(c, size: 34),
                   const SizedBox(width: 6),
                   Expanded(
                     child: catOf == null

@@ -27,6 +27,7 @@ flutter:
   assets:
     - assets/logo.png
     - assets/home_hero.png
+    - assets/logos/
 
 flutter_launcher_icons:
   android: true

@@ -129,4 +129,8 @@ En la pantalla de login hay varias formas:
 
 ## Orden de categorias como en el Roku (v1.18)
 - TV en vivo: Mexico, Cine, Infantil, Musica, Cultura, Deportes y eventos, 24/7, las demas (incluye radio) y al final Adultos.
-- La primera vez abre directo el primer canal de Mexico y la guia queda en esa categoria.
+- Siempre entra primero al Home. La primera vez que se abre TV en vivo empieza en el primer canal de Mexico.
+
+## Logos de canales
+- Al compilar, tools/fetch_logos.py mete los logos de Mexico y las cadenas mas comunes dentro del APK.
+- Si el servidor no trae logo (o no carga): se usa el de otro canal con el mismo nombre, el de la guia, el de iptv-org y, al final, las iniciales.

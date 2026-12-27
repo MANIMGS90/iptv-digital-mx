@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:xml/xml_events.dart';
 import 'epg_names.dart';
 import 'iptv_service.dart';
+import 'logos.dart';
 import 'models.dart';
 import 'storage.dart';
 
@@ -25,7 +26,9 @@ class ParsedEpg {
   final Map<String, List<Programme>> progs; // id -> programas
   final Map<String, List<String>> keyToIds; // clave suelta -> ids de la guia
   final Map<String, String> allLoose; // clave suelta -> primer id (busqueda aproximada)
-  const ParsedEpg(this.progs, this.keyToIds, this.allLoose);
+  final Map<String, String> icons; // clave suelta -> logo del canal
+  const ParsedEpg(this.progs, this.keyToIds, this.allLoose,
+      [this.icons = const {}]);
 }
 
 DateTime? _xt(String? s) {
@@ -71,6 +74,7 @@ ParsedEpg parseXmltv(Map<String, dynamic> a) {
   final names = <String, List<String>>{};
   final progs = <String, List<Programme>>{};
   String? chId;
+  final chIcon = <String, String>{};
   String? progCh;
   DateTime? pStart;
   DateTime? pStop;
@@ -85,6 +89,9 @@ ParsedEpg parseXmltv(Map<String, dynamic> a) {
       if (n == 'channel') {
         chId = _attr(ev, 'id')?.toLowerCase();
         if (chId != null) names.putIfAbsent(chId, () => []);
+      } else if (n == 'icon' && chId != null && progCh == null) {
+        final src = _attr(ev, 'src');
+        if (src != null && src.startsWith('http')) chIcon[chId] = src;
       } else if (n == 'display-name' && chId != null) {
         cur = 'dn';
         buf.clear();
@@ -152,7 +159,14 @@ ParsedEpg parseXmltv(Map<String, dynamic> a) {
       }
     }
   });
-  return ParsedEpg(progs, keyToIds, allLoose);
+  final icons = <String, String>{};
+  chIcon.forEach((id, src) {
+    for (final nm in names[id] ?? const <String>[]) {
+      final k = epgLooseKey(nm);
+      if (k.isNotEmpty) icons.putIfAbsent(k, () => src);
+    }
+  });
+  return ParsedEpg(progs, keyToIds, allLoose, icons);
 }
 
 // ---------- fuentes y controlador ----------
@@ -303,6 +317,7 @@ class EpgController extends ChangeNotifier {
       s.progs = parsed.progs;
       s.keyToIds = parsed.keyToIds;
       s.allLoose = parsed.allLoose;
+      LogoService.i.addGuide(parsed.icons);
       s.status = s.progs.isEmpty ? 'error: la guía no trae programas' : 'ok';
     } catch (e) {
       s.status = 'error: ${friendlyError(e)}';

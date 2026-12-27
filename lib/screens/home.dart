@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../epg.dart';
+import '../logos.dart';
 import '../main.dart';
 import '../models.dart';
 import '../parental.dart';
@@ -41,15 +42,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    LogoService.i.load(widget.lib.channels);
     _epg.load(widget.profile, widget.lib);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _firstRun());
-  }
-
-  /// Primera vez (nunca se ha visto un canal con este perfil): abre directo el
-  /// primer canal de la primera categoria (Mexico), como el Roku.
-  Future<void> _firstRun() async {
-    if (await Store.lastChannel() != null || !mounted) return;
-    await _openLive();
   }
 
   @override

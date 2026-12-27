@@ -39,3 +39,9 @@ drawable = root / "res" / "drawable-xhdpi"
 drawable.mkdir(parents=True, exist_ok=True)
 shutil.copy("assets/tv_banner.png", drawable / "banner.png")
 print("AndroidManifest parcheado:\n", s)
+
+# Logos originales dentro del APK (ver tools/fetch_logos.py)
+import subprocess
+import sys
+
+subprocess.run([sys.executable, "tools/fetch_logos.py"], check=False)
