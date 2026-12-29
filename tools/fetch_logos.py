@@ -1,6 +1,6 @@
 """Baja los logos originales (base publica iptv-org) y los deja en assets/logos
 para que vayan DENTRO del APK. Si algo falla, el APK se compila igual."""
-import hashlib, io, json, pathlib, re, subprocess, sys, tempfile, urllib.request
+import hashlib, io, json, pathlib, re, subprocess, sys, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 API = "https://iptv-org.github.io/api/"
@@ -17,42 +17,25 @@ POPULAR = re.compile(
 
 
 def get(url, timeout=30):
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+    agent = "IPTVDigitalMX-logos/1.0 (https://github.com/MANIMGS90/iptv-digital-mx)"
+    req = urllib.request.Request(url, headers={"User-Agent": agent})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 2:
+                raise
+            time.sleep(3 * (attempt + 1))  # el sitio pide ir mas despacio
 
 
-# Segunda fuente (va primero): github.com/tv-logo/tv-logos, hechos para fondo oscuro.
-REPO = "https://github.com/tv-logo/tv-logos.git"
-FOLDERS = ["mexico", "world-latin-america", "argentina", "united-states"]
-
-
-def repo_logos(Image):
-    """Lista de ([nombre], png) del repositorio; vacia si no se puede bajar."""
-    out = []
-    try:
-        tmp = tempfile.mkdtemp()
-        subprocess.run(["git", "clone", "--quiet", "--depth", "1", "--filter=blob:none",
-                        "--sparse", REPO, tmp], check=True, timeout=180)
-        subprocess.run(["git", "-C", tmp, "sparse-checkout", "set",
-                        *["countries/" + f for f in FOLDERS]], check=True, timeout=300)
-        for folder in FOLDERS:
-            for path in sorted(pathlib.Path(tmp, "countries", folder).rglob("*.png")):
-                # "cartoon-network-mx.png" -> "cartoon network"
-                name = re.sub(r"-[a-z]{2,3}$", "", path.stem).replace("-", " ")
-                if folder not in ("mexico", "world-latin-america") and not POPULAR.search(name):
-                    continue
-                try:
-                    img = Image.open(path).convert("RGBA")
-                    img.thumbnail((160, 160))
-                    buf = io.BytesIO()
-                    img.save(buf, "PNG", optimize=True)
-                    out.append(([name], buf.getvalue()))
-                except Exception:
-                    pass
-    except Exception as e:
-        print("No se pudo bajar tv-logos:", e)
-    return out
+def as_png(url):
+    """Direccion PNG/JPG de un logo, o None. Wikimedia convierte sus SVG a PNG."""
+    if ".svg" not in url.lower():
+        return url
+    m = re.match(r"(https://upload\.wikimedia\.org/wikipedia/[^/]+)/([0-9a-f]/[0-9a-f]{2})/([^/?]+\.svg)$",
+                 url, re.I)
+    return m and f"{m[1]}/thumb/{m[2]}/{m[3]}/250px-{m[3]}.png"
 
 
 def main():
@@ -66,14 +49,17 @@ def main():
             Image = None
 
     channels = json.loads(get(API + "channels.json", 120))
-    best = {}  # id de canal -> (puntaje, url)
+    found = {}  # id de canal -> [(puntaje, url)]
     for l in json.loads(get(API + "logos.json", 120)):
         cid, url = l.get("channel"), l.get("url")
-        if not cid or not url or str(l.get("format")).upper() == "SVG" or ".svg" in url.lower():
+        png = url and as_png(url)
+        if not cid or not png:
             continue
-        score = (2 if l.get("in_use") else 0) + (1 if not l.get("feed") else 0)
-        if score > best.get(cid, (-1, ""))[0]:
-            best[cid] = (score, url)
+        # primero los que ya son imagen; los SVG convertidos quedan de reserva
+        score = ((4 if png == url else 0) + (2 if l.get("in_use") else 0)
+                 + (1 if not l.get("feed") else 0))
+        found.setdefault(cid, []).append((score, png))
+    best = {cid: [u for _, u in sorted(v, reverse=True)[:3]] for cid, v in found.items()}
 
     wanted = [c for c in channels if c.get("country") == "MX" and c["id"] in best]
     for country in OTHERS:
@@ -81,8 +67,15 @@ def main():
                    and c["id"] in best and POPULAR.search(c.get("name", ""))]
 
     def download(c):
+        for url in best[c["id"]]:  # si una falla, prueba la siguiente
+            data = convert(url)
+            if data:
+                return c, data
+        return None
+
+    def convert(url):
         try:
-            data = get(best[c["id"]][1])
+            data = get(url)
             if Image:
                 img = Image.open(io.BytesIO(data)).convert("RGBA")
                 img.thumbnail((160, 160))
@@ -91,7 +84,7 @@ def main():
                 data = buf.getvalue()
             elif len(data) > 80_000:
                 return None
-            return c, data
+            return data
         except Exception:
             return None
 
@@ -107,11 +100,6 @@ def main():
         total += len(data)
         index.append({"n": names, "f": name})
 
-    # primero tv-logos: la app usa el primer logo que encuentra con ese nombre
-    if Image:
-        for n, (names, data) in enumerate(repo_logos(Image)):
-            save(names, data, f"repo{n}")
-    print(f"Logos de tv-logos: {len(index)}")
     with ThreadPoolExecutor(12) as pool:
         for result in pool.map(download, wanted):
             if not result:
@@ -119,6 +107,9 @@ def main():
             c, data = result
             save([c["name"], *(c.get("alt_names") or [])], data, c["id"])
     (OUT / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    have = {n.lower() for e in index for n in e["n"]}
+    for n in ("Cartoon Network", "Disney Channel", "Golden", "Bandamax"):
+        print(f"  {n}: {'si' if n.lower() in have else 'NO'}")
     print(f"Logos dentro del APK: {len(index)} ({total // 1024} KB)")
 
 
