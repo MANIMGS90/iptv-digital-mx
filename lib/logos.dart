@@ -165,18 +165,34 @@ class ChannelLogo extends StatelessWidget {
 
   Widget _try(List<String> urls, int n) {
     if (n >= urls.length) return _initials();
+    Widget fail(BuildContext _, Object __, StackTrace? ___) => _try(urls, n + 1);
+    // fondo gris para que se vean tanto los logos negros como los blancos
+    Widget frame(BuildContext _, Widget child, int? f, bool sync) => f == null && !sync
+        ? const SizedBox.expand()
+        : Container(
+            width: size,
+            height: size,
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              color: const Color(0xFF8E92A4),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: child,
+          );
     if (urls[n].startsWith('assets/')) {
       return Image.asset(urls[n],
           key: ValueKey(urls[n]),
           fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => _try(urls, n + 1));
+          frameBuilder: frame,
+          errorBuilder: fail);
     }
     return Image.network(
       urls[n],
       key: ValueKey(urls[n]),
       fit: BoxFit.contain,
       cacheWidth: 160,
-      errorBuilder: (_, __, ___) => _try(urls, n + 1),
+      frameBuilder: frame,
+      errorBuilder: fail,
     );
   }
 

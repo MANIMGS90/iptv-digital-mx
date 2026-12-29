@@ -1,6 +1,6 @@
 """Baja los logos originales (base publica iptv-org) y los deja en assets/logos
 para que vayan DENTRO del APK. Si algo falla, el APK se compila igual."""
-import hashlib, io, json, pathlib, re, subprocess, sys, urllib.request
+import hashlib, io, json, pathlib, re, subprocess, sys, tempfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 API = "https://iptv-org.github.io/api/"
@@ -20,6 +20,39 @@ def get(url, timeout=30):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
+
+
+# Segunda fuente (va primero): github.com/tv-logo/tv-logos, hechos para fondo oscuro.
+REPO = "https://github.com/tv-logo/tv-logos.git"
+FOLDERS = ["mexico", "world-latin-america", "argentina", "united-states"]
+
+
+def repo_logos(Image):
+    """Lista de ([nombre], png) del repositorio; vacia si no se puede bajar."""
+    out = []
+    try:
+        tmp = tempfile.mkdtemp()
+        subprocess.run(["git", "clone", "--quiet", "--depth", "1", "--filter=blob:none",
+                        "--sparse", REPO, tmp], check=True, timeout=180)
+        subprocess.run(["git", "-C", tmp, "sparse-checkout", "set",
+                        *["countries/" + f for f in FOLDERS]], check=True, timeout=300)
+        for folder in FOLDERS:
+            for path in sorted(pathlib.Path(tmp, "countries", folder).rglob("*.png")):
+                # "cartoon-network-mx.png" -> "cartoon network"
+                name = re.sub(r"-[a-z]{2,3}$", "", path.stem).replace("-", " ")
+                if folder not in ("mexico", "world-latin-america") and not POPULAR.search(name):
+                    continue
+                try:
+                    img = Image.open(path).convert("RGBA")
+                    img.thumbnail((160, 160))
+                    buf = io.BytesIO()
+                    img.save(buf, "PNG", optimize=True)
+                    out.append(([name], buf.getvalue()))
+                except Exception:
+                    pass
+    except Exception as e:
+        print("No se pudo bajar tv-logos:", e)
+    return out
 
 
 def main():
@@ -64,15 +97,27 @@ def main():
 
     OUT.mkdir(parents=True, exist_ok=True)
     index, total = [], 0
+
+    def save(names, data, ident):
+        nonlocal total
+        if total + len(data) > MAX_BYTES:
+            return
+        name = hashlib.md5(ident.encode()).hexdigest()[:12] + ".png"
+        (OUT / name).write_bytes(data)
+        total += len(data)
+        index.append({"n": names, "f": name})
+
+    # primero tv-logos: la app usa el primer logo que encuentra con ese nombre
+    if Image:
+        for n, (names, data) in enumerate(repo_logos(Image)):
+            save(names, data, f"repo{n}")
+    print(f"Logos de tv-logos: {len(index)}")
     with ThreadPoolExecutor(12) as pool:
         for result in pool.map(download, wanted):
-            if not result or total + len(result[1]) > MAX_BYTES:
+            if not result:
                 continue
             c, data = result
-            name = hashlib.md5(c["id"].encode()).hexdigest()[:12] + ".png"
-            (OUT / name).write_bytes(data)
-            total += len(data)
-            index.append({"n": [c["name"], *(c.get("alt_names") or [])], "f": name})
+            save([c["name"], *(c.get("alt_names") or [])], data, c["id"])
     (OUT / "index.json").write_text(json.dumps(index), encoding="utf-8")
     print(f"Logos dentro del APK: {len(index)} ({total // 1024} KB)")
 
