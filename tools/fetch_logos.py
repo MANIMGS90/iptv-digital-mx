@@ -16,6 +16,13 @@ POPULAR = re.compile(
     r"unimas|warner|galavision|tlc|e!|cinelatino|de pelicula|bandamax|telehit)", re.I)
 
 
+# Logos con direccion fija: van primero en la lista, asi le ganan a cualquier otro.
+FIXED = {
+    "Cartoon Network": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/80/"
+                       "Cartoon_Network_2010_logo.svg/250px-Cartoon_Network_2010_logo.svg.png",
+}
+
+
 def get(url, timeout=30):
     agent = "IPTVDigitalMX-logos/1.0 (https://github.com/MANIMGS90/iptv-digital-mx)"
     req = urllib.request.Request(url, headers={"User-Agent": agent})
@@ -66,13 +73,6 @@ def main():
         wanted += [c for c in channels if c.get("country") == country
                    and c["id"] in best and POPULAR.search(c.get("name", ""))]
 
-    def download(c):
-        for url in best[c["id"]]:  # si una falla, prueba la siguiente
-            data = convert(url)
-            if data:
-                return c, data
-        return None
-
     def convert(url):
         try:
             data = get(url)
@@ -88,6 +88,13 @@ def main():
         except Exception:
             return None
 
+    def download(c):
+        for url in best[c["id"]]:  # si una falla, prueba la siguiente
+            data = convert(url)
+            if data:
+                return c, data
+        return None
+
     OUT.mkdir(parents=True, exist_ok=True)
     index, total = [], 0
 
@@ -99,6 +106,11 @@ def main():
         (OUT / name).write_bytes(data)
         total += len(data)
         index.append({"n": names, "f": name})
+
+    for n, url in FIXED.items():
+        data = convert(url)
+        if data:
+            save([n], data, "fijo " + n)
 
     with ThreadPoolExecutor(12) as pool:
         for result in pool.map(download, wanted):
