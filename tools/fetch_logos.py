@@ -5,9 +5,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 API = "https://iptv-org.github.io/api/"
 OUT = pathlib.Path("assets/logos")
-MAX_BYTES = 25 * 1024 * 1024  # tope para que el APK no crezca demasiado
-# De Mexico van todos; de otros paises solo las cadenas mas comunes.
+MAX_BYTES = 45 * 1024 * 1024  # tope para que el APK no crezca demasiado
+# De Mexico van todos; despues las cadenas mas comunes y al final el resto de Latinoamerica.
 OTHERS = ["US", "AR", "CO", "ES"]
+LATAM = ["AR", "CO", "CL", "PE", "VE", "EC", "DO", "PR", "GT", "CR", "PA", "UY",
+         "BO", "PY", "HN", "SV", "NI", "ES"]
+MAX_LOGOS = 2800  # para que la compilacion no tarde demasiado
 POPULAR = re.compile(
     r"\b(a&e|amc|axn|adult swim|animal planet|azteca|bein|boomerang|cartoon|cinecanal|"
     r"cinemax|cnn|comedy central|discovery|disney|espn|food network|fox|fx|golden|hbo|"
@@ -73,12 +76,17 @@ def main():
         wanted += [c for c in channels if c.get("country") == country
                    and c["id"] in best and POPULAR.search(c.get("name", ""))]
 
+    for country in LATAM:
+        wanted += [c for c in channels if c.get("country") == country and c["id"] in best]
+    seen = set()
+    wanted = [c for c in wanted if not (c["id"] in seen or seen.add(c["id"]))][:MAX_LOGOS]
+
     def convert(url):
         try:
             data = get(url)
             if Image:
                 img = Image.open(io.BytesIO(data)).convert("RGBA")
-                img.thumbnail((160, 160))
+                img.thumbnail((128, 128))
                 buf = io.BytesIO()
                 img.save(buf, "PNG", optimize=True)
                 data = buf.getvalue()

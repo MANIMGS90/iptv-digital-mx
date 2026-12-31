@@ -5,8 +5,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
+import 'cat_order.dart';
 import 'epg_names.dart';
+import 'iptv_service.dart';
 import 'models.dart';
+import 'parental.dart';
 
 /// Rellena los logos que el servidor no trae. Orden:
 ///  1) el del servidor, luego el que viene dentro del APK, 2) el de otro canal con el mismo nombre (HD/FHD/SD),
@@ -20,9 +23,20 @@ class LogoService extends ChangeNotifier {
   final Map<String, String> _guide = {};
   Map<String, String> _online = {};
   final Map<String, String> _inApp = {}; // logos que vienen dentro del APK
+  final Map<String, String> _short = {}; // por nombre sin palabras de relleno
   bool _loading = false;
+  final Set<String> _loopCats = {}; // categorias 24/7
+  Map<String, String> _covers = {}; // portadas de series y peliculas
+  String _coversOf = '';
 
-  void load(List<Channel> channels) {
+  void load(Profile p, Library lib) {
+    final channels = lib.channels;
+    _loopCats
+      ..clear()
+      ..addAll([
+        for (final cat in lib.categories)
+          if (categoryRank(cat.name) == 70) cat.id
+      ]);
     _same.clear();
     for (final c in channels) {
       if (c.logo.isEmpty) continue;
@@ -33,6 +47,101 @@ class LogoService extends ChangeNotifier {
     notifyListeners();
     _loadInApp();
     _loadOnline();
+    _loadCovers(p, channels);
+  }
+
+  bool _isLoop(Channel c) =>
+      !isAdultName(c.name) &&
+      (_loopCats.contains(c.category) ||
+          RegExp(r'24 ?/ ?7').hasMatch(c.name));
+
+  /// Los 24/7 repiten una serie o saga: se usa su portada del mismo servidor.
+  Future<void> _loadCovers(Profile p, List<Channel> channels) async {
+    if (p.mode != 'xtream' || _coversOf == p.id) return;
+    _coversOf = p.id;
+    _covers = {};
+    final wanted = {
+      for (final c in channels)
+        if (_isLoop(c)) _coverKey(c.name)
+    }..removeWhere((k) => k.length < 3);
+    if (wanted.isEmpty) return;
+    final file =
+        File('${Directory.systemTemp.path}/portadas_${p.id.hashCode}.json');
+    try {
+      if (await file.exists() &&
+          DateTime.now().difference(await file.lastModified()).inDays < 7) {
+        _covers = Map<String, String>.from(
+            jsonDecode(await file.readAsString()) as Map);
+        notifyListeners();
+        return;
+      }
+      // que primero cargue lo importante (canales y guia)
+      await Future.delayed(const Duration(seconds: 8));
+      final found = <String, String>{};
+      var ok = false;
+      for (final loader in [IptvService.loadSeries, IptvService.loadMovies]) {
+        try {
+          final sec = await loader(p);
+          ok = true;
+          final adult = {
+            for (final cat in sec.categories)
+              if (isAdultName(cat.name)) cat.id
+          };
+          final titles = <String, String>{};
+          for (final it in sec.items) {
+            if (it.logo.isEmpty ||
+                adult.contains(it.category) ||
+                isAdultName(it.name)) continue;
+            titles.putIfAbsent(_coverKey(it.name), () => it.logo);
+          }
+          for (final k in wanted) {
+            if (found.containsKey(k)) continue;
+            var url = titles[k];
+            // sagas: "harry potter" -> "harry potter y la piedra filosofal"
+            if (url == null && k.length >= 5) {
+              for (final e in titles.entries) {
+                if (e.key.startsWith('$k ')) {
+                  url = e.value;
+                  break;
+                }
+              }
+            }
+            if (url != null) found[k] = url;
+          }
+        } catch (_) {
+          // la cuenta no trae series o peliculas
+        }
+      }
+      if (!ok) return;
+      _covers = found;
+      notifyListeners();
+      await file.writeAsString(jsonEncode(found));
+    } catch (_) {
+      // sin portadas: quedan las iniciales
+    }
+  }
+
+  static String _coverKey(String name) {
+    final t = name
+        .split('|')
+        .last
+        .replaceAll(RegExp(r'24 ?/ ?7'), ' ')
+        .replaceAll(RegExp(r'\([^)]*\)|\[[^\]]*\]'), ' ')
+        .replaceFirst(RegExp(r'^\s*[A-Z]{2,3}\s*[-:]\s+'), '');
+    final words = searchNorm(t)
+        .split(' ')
+        .where((w) =>
+            w.isNotEmpty &&
+            !_noise.contains(w) &&
+            !const {'series', 'serie', 'peliculas', 'pelicula', 'saga', 'sub', 'castellano'}
+                .contains(w) &&
+            !RegExp(r'^(19|20)\d\d$').hasMatch(w))
+        .toList();
+    if (words.length > 1 &&
+        const {'los', 'las', 'el', 'la', 'the'}.contains(words.first)) {
+      words.removeAt(0);
+    }
+    return words.join(' ');
   }
 
   Future<void> _loadInApp() async {
@@ -44,6 +153,8 @@ class LogoService extends ChangeNotifier {
         for (final n in e['n'] as List) {
           final k = epgLooseKey('$n');
           if (k.length >= 2) _inApp.putIfAbsent(k, () => 'assets/logos/${e['f']}');
+          final s = _shortKey('$n');
+          if (s.length >= 3) _short.putIfAbsent(s, () => 'assets/logos/${e['f']}');
         }
       }
       notifyListeners();
@@ -61,6 +172,8 @@ class LogoService extends ChangeNotifier {
   /// Direcciones posibles para el logo de un canal, de la mejor a la ultima.
   List<String> candidates(Channel c) {
     final out = <String>[if (c.logo.isNotEmpty) c.logo];
+    final cover = _isLoop(c) ? _covers[_coverKey(c.name)] : null;
+    if (cover != null) out.add(cover);
     final keys = epgChannelKeys(c.name);
     for (final map in [_inApp, _same, _guide, _online]) {
       for (final k in keys) {
@@ -70,8 +183,22 @@ class LogoService extends ChangeNotifier {
         break;
       }
     }
+    // ultimo intento: sin "canal", "tv", "latino", calidad, etc.
+    final s = _short[_shortKey(c.name)];
+    if (s != null && !out.contains(s)) out.add(s);
     return out;
   }
+
+  static const _noise = {
+    'hd', 'fhd', 'sd', 'uhd', '4k', 'hevc', 'h265', 'raw', '60fps', 'fps',
+    'tv', 'canal', 'channel', 'latino', 'latinoamerica', 'latin', 'america',
+    'latam', 'mexico', 'mx', 'premium', 'vip',
+  };
+
+  static String _shortKey(String name) => searchNorm(name.split('|').last)
+      .split(' ')
+      .where((w) => w.isNotEmpty && !_noise.contains(w))
+      .join();
 
   // La base se baja una vez y se guarda una semana en el cache de la app.
   Future<void> _loadOnline() async {
@@ -198,7 +325,8 @@ class ChannelLogo extends StatelessWidget {
 
   Widget _initials() {
     // sin el prefijo de pais ("MX || ") ni la calidad
-    final words = searchNorm(channel.name.split('|').last)
+    final words = searchNorm(
+            channel.name.split('|').last.replaceAll(RegExp(r'24 ?/ ?7'), ' '))
         .split(' ')
         .where((w) => w.isNotEmpty && !const ['hd', 'fhd', 'sd', 'uhd', '4k'].contains(w))
         .toList();

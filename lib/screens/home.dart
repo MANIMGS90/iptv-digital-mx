@@ -42,7 +42,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    LogoService.i.load(widget.lib.channels);
+    LogoService.i.load(widget.profile, widget.lib);
     _epg.load(widget.profile, widget.lib);
   }
 
